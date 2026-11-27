@@ -200,25 +200,30 @@ function zoneTexture(zone: Zone): THREE.Texture {
   // large, and a 17-unit title would be a hairline once the board is framed.
   // Label, caption and verdict share one line in the band's top strip, because
   // a second line would sit behind the cards standing in the band below it.
-  const baseline = 44;
+  // The band names itself where its own callouts are not. The near edge is
+  // clear on the lower row; on the upper row the near edge is exactly where the
+  // lower row's callouts float, so those headings go along their far edge.
+  const headingAtTop = zone.y < 420;
+  ctx.fillStyle = 'rgba(3, 9, 6, 0.52)';
+  ctx.fillRect(1, headingAtTop ? 1 : h - 52, w - 2, headingAtTop ? 46 : 47);
+
+  const baseline = headingAtTop ? 38 : h - 16;
   ctx.textBaseline = 'alphabetic';
-  ctx.font = '600 34px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.font = '600 36px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.fillStyle = status;
   ctx.fillText(zone.label, 18, baseline);
 
+  // Name and verdict travel together: split to opposite ends of the band, the
+  // verdict was the only piece of the heading left visible behind a card.
   const labelW = ctx.measureText(zone.label).width;
   const verdict = zone.status === 'fault' ? 'FAULT' : zone.status === 'empty' ? 'EMPTY' : 'OK';
-  ctx.font = '600 20px ui-monospace, SFMono-Regular, Menlo, monospace';
-  const verdictW = ctx.measureText(verdict).width;
+  ctx.font = '600 19px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.fillStyle = hexToRgba(status, 0.8);
-  ctx.fillText(verdict, w - 18 - verdictW, baseline);
+  ctx.fillText(verdict, 18 + labelW + 14, baseline);
 
-  ctx.font = '400 17px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillStyle = '#9dbcab';
-  const captionX = 18 + labelW + 16;
-  if (captionX + ctx.measureText(zone.caption).width < w - 18 - verdictW - 14) {
-    ctx.fillText(zone.caption, captionX, baseline - 2);
-  }
+  // The caption is left off on purpose: the socket callouts already say what
+  // the band holds, and a third line of text in the gutter is what collides
+  // with the callout of the bay below it.
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -299,6 +304,8 @@ interface BuiltScene {
   group: THREE.Group;
   registry: Map<string, THREE.Object3D[]>;
   tracePoints: Map<string, THREE.Vector3[]>;
+  /** What to frame, when that is not everything that was built. */
+  focus?: THREE.Vector3[];
 }
 
 function buildRack(scene: Scene, grid: THREE.Texture): BuiltScene {
@@ -415,6 +422,708 @@ function buildRack(scene: Scene, grid: THREE.Texture): BuiltScene {
   group.add(traces);
 
   return { group, registry, tracePoints };
+}
+
+// ---------------------------------------------------------------------------
+// Rig: not a board pinned to the camera. It is a salvage bench — the board
+// stands off a bent steel tray on brass posts, the parts stand up out of their
+// sockets the way hardware actually does, and the case is whatever was lying
+// around. Labels are sprites, so they stay readable while the machine is seen
+// in perspective.
+// ---------------------------------------------------------------------------
+
+const BENCH = {
+  tray: 0x1b2220,
+  lip: 0x2a3330,
+  neon: 0xff3fa4,
+  neonCool: 0x3fe6ff
+};
+
+/** A fan: rim, hub and swept blades. Built with its axis on Y. */
+function fanUnit(radius: number, depth: number, tint = 0x2a3531): THREE.Group {
+  const unit = new THREE.Group();
+
+  const rim = new THREE.Mesh(
+    new THREE.TorusGeometry(radius, Math.max(2, depth * 0.2), 8, 26),
+    bodyMaterial(0x171e1b)
+  );
+  rim.rotation.x = Math.PI / 2;
+  unit.add(rim);
+
+  const hub = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius * 0.26, radius * 0.26, depth * 0.8, 14),
+    bodyMaterial(tint)
+  );
+  unit.add(hub);
+
+  for (let i = 0; i < 6; i += 1) {
+    const angle = (i / 6) * Math.PI * 2;
+    const blade = new THREE.Mesh(
+      new THREE.BoxGeometry(radius * 0.78, Math.max(1.6, depth * 0.15), radius * 0.4),
+      bodyMaterial(tint)
+    );
+    blade.position.set(Math.cos(angle) * radius * 0.56, depth * 0.18, Math.sin(angle) * radius * 0.56);
+    blade.rotation.y = -angle;
+    blade.rotation.z = 0.45;
+    unit.add(blade);
+  }
+
+  return unit;
+}
+
+function glowBar(w: number, h: number, d: number, color: number): THREE.Mesh {
+  return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color }));
+}
+
+/** A lead: rubber over copper, sagging under its own weight. */
+function cable(points: { x: number; y: number; z: number }[], color: number, radius: number): THREE.Mesh {
+  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(p.x, p.y, p.z)));
+  const geometry = new THREE.TubeGeometry(curve, Math.max(16, points.length * 10), radius, 6, false);
+  return new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, roughness: 0.74, metalness: 0.08 }));
+}
+
+/** A slot in the board, with gold fingers waiting to be used. */
+function cardSlot(g: THREE.Group, node: SceneNode, depth = 26): void {
+  const slot = box(node.w - 8, 13, depth, bodyMaterial(0x0a0f0c));
+  slot.position.y = 6.5;
+  g.add(slot);
+
+  for (let x = -node.w / 2 + 12; x < node.w / 2 - 8; x += 12) {
+    const contact = box(5, 3, depth + 1, goldMaterial());
+    contact.position.set(x, 11, 0);
+    contact.castShadow = false;
+    g.add(contact);
+  }
+}
+
+/** An invisible, generous click target: people click the bay, not the slot lip. */
+function bayTarget(g: THREE.Group, meshes: THREE.Object3D[], node: SceneNode, height: number): void {
+  const target = new THREE.Mesh(
+    new THREE.BoxGeometry(node.w - 6, height, node.h - 6),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0 })
+  );
+  target.position.y = height / 2;
+  target.userData.nodeId = node.id;
+  target.userData.pick = true;
+  meshes.push(target);
+  g.add(target);
+}
+
+function cpuPart(g: THREE.Group, meshes: THREE.Object3D[], node: SceneNode): number {
+  const frame = box(node.w, 11, node.h, bodyMaterial(0x0d1512));
+  frame.position.y = 5.5;
+  const socket = box(node.w * 0.86, 5, node.h * 0.86, bodyMaterial(0x151d19));
+  socket.position.y = 12;
+  const chip = box(node.w * 0.5, 6, node.h * 0.5, bodyMaterial(0x39433d));
+  chip.position.y = 17;
+  chip.userData.nodeId = node.id;
+
+  for (const side of [-1, 1]) {
+    const arm = box(10, 6, node.h * 0.7, steelMaterial());
+    arm.position.set(side * (node.w / 2 - 6), 14, 0);
+    g.add(arm);
+  }
+
+  g.add(frame, socket, chip);
+  meshes.push(chip);
+
+  // A tower cooler bolted on with whatever bracket was in the box.
+  const base = box(140, 12, 128, steelMaterial());
+  base.position.y = 26;
+  g.add(base);
+
+  const finMat = new THREE.MeshStandardMaterial({ color: 0x76847d, metalness: 0.78, roughness: 0.34 });
+  const stack = 13;
+  for (let i = 0; i < stack; i += 1) {
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(136, 2.6, 124), finMat);
+    fin.position.y = 36 + i * 8.4;
+    fin.castShadow = true;
+    g.add(fin);
+  }
+
+  for (const [px, pz] of [
+    [-48, -42],
+    [-48, 42],
+    [48, -42],
+    [48, 42]
+  ]) {
+    const pipe = new THREE.Mesh(
+      new THREE.CylinderGeometry(5.5, 5.5, stack * 8.4, 10),
+      new THREE.MeshStandardMaterial({ color: 0xb07a40, metalness: 0.9, roughness: 0.26 })
+    );
+    pipe.position.set(px, 30 + (stack * 8.4) / 2, pz);
+    g.add(pipe);
+  }
+
+  // A dark top plate, so the cooler reads by its fin stack rather than as a
+  // steel cube sitting on the board.
+  const cap = box(136, 5, 124, bodyMaterial(0x2b3531));
+  cap.position.y = 36 + stack * 8.4;
+  for (const x of [-42, 0, 42]) {
+    const rib = box(9, 3, 124, steelMaterial());
+    rib.position.set(x, 36 + stack * 8.4 + 3, 0);
+    g.add(rib);
+  }
+  g.add(cap);
+
+  // A mismatched fan clipped to the near face: nothing on this bench matches.
+  const fan = fanUnit(58, 26, 0x6d2b45);
+  fan.rotation.x = Math.PI / 2;
+  fan.position.set(0, 36 + (stack * 8.4) / 2, 74);
+  g.add(fan);
+
+  return 36 + stack * 8.4 + 8;
+}
+
+function dimmPart(g: THREE.Group, meshes: THREE.Object3D[], node: SceneNode, grid: THREE.Texture): number {
+  cardSlot(g, node, 22);
+
+  const height = 104;
+  const pcb = box(node.w - 36, height, 7, pcbMaterial(node.w - 36, height, grid));
+  pcb.position.y = 12 + height / 2;
+  pcb.userData.nodeId = node.id;
+  g.add(pcb);
+  meshes.push(pcb);
+
+  const fingers = box(node.w - 64, 13, 9, goldMaterial());
+  fingers.position.y = 18;
+  g.add(fingers);
+
+  const chipMat = bodyMaterial(0x1a231f);
+  for (let x = -(node.w - 130) / 2; x <= (node.w - 130) / 2; x += 40) {
+    for (const side of [-1, 1]) {
+      const chip = box(30, 22, 3, chipMat);
+      chip.position.set(x, 12 + height * 0.62, side * 5);
+      chip.castShadow = false;
+      g.add(chip);
+    }
+  }
+
+  for (const side of [-1, 1]) {
+    const clip = box(8, 22, 22, bodyMaterial(0x171f1b));
+    clip.position.set(side * (node.w / 2 - 12), 18, 0);
+    g.add(clip);
+  }
+
+  return 12 + height + 6;
+}
+
+function gpuPart(g: THREE.Group, meshes: THREE.Object3D[], node: SceneNode, grid: THREE.Texture): number {
+  cardSlot(g, node, 28);
+
+  const cardH = 150;
+  const pcb = box(node.w - 44, cardH, 9, pcbMaterial(node.w - 44, cardH, grid));
+  pcb.position.y = 12 + cardH / 2;
+  pcb.userData.nodeId = node.id;
+  g.add(pcb);
+  meshes.push(pcb);
+
+  const fingers = box(node.w - 100, 13, 11, goldMaterial());
+  fingers.position.set(8, 16, 0);
+  g.add(fingers);
+
+  const shroud = box(node.w - 72, cardH * 0.74, 24, bodyMaterial(0x1c2420));
+  shroud.position.set(0, 18 + cardH * 0.5, 20);
+  g.add(shroud);
+
+  for (const x of [-100, 100]) {
+    const fan = fanUnit(54, 20, 0x27332e);
+    fan.rotation.x = Math.PI / 2;
+    fan.position.set(x, 18 + cardH * 0.52, 36);
+    g.add(fan);
+  }
+
+  const back = box(node.w - 60, cardH * 0.66, 5, steelMaterial());
+  back.position.set(0, 18 + cardH * 0.5, -8);
+  const bracket = box(15, cardH + 26, 36, steelMaterial());
+  bracket.position.set(-(node.w / 2 - 14), (cardH + 26) / 2, 4);
+  const power = box(48, 20, 28, bodyMaterial(0x121917));
+  power.position.set(node.w * 0.2, 12 + cardH + 4, 0);
+  const glow = glowBar(node.w - 110, 4, 4, BENCH.neon);
+  glow.position.set(0, 18 + cardH * 0.86, 33);
+  g.add(back, bracket, power, glow);
+
+  return 12 + cardH + 24;
+}
+
+function nicPart(g: THREE.Group, meshes: THREE.Object3D[], node: SceneNode, grid: THREE.Texture): number {
+  cardSlot(g, node, 24);
+
+  const cardH = 116;
+  const pcb = box(node.w - 54, cardH, 8, pcbMaterial(node.w - 54, cardH, grid));
+  pcb.position.y = 12 + cardH / 2;
+  pcb.userData.nodeId = node.id;
+  g.add(pcb);
+  meshes.push(pcb);
+
+  const fingers = box(node.w - 104, 12, 10, goldMaterial());
+  fingers.position.y = 16;
+  g.add(fingers);
+
+  const shield = box(node.w * 0.52, 46, 7, steelMaterial());
+  shield.position.set(-node.w * 0.13, 46, 8);
+  const bracket = box(14, cardH + 20, 30, steelMaterial());
+  bracket.position.set(-(node.w / 2 - 12), (cardH + 20) / 2, 2);
+  g.add(shield, bracket);
+
+  // The pigtail: a whip taped to the card, because real wifi is never tidy.
+  const joint = new THREE.Mesh(new THREE.SphereGeometry(5.5, 10, 10), goldMaterial());
+  joint.position.set(node.w * 0.3, 12 + cardH, -8);
+  const whip = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 3.2, 100, 8), bodyMaterial(0x1b2420));
+  whip.position.set(node.w * 0.3 + 11, 12 + cardH + 48, -8);
+  whip.rotation.z = -0.24;
+  g.add(joint, whip);
+
+  return 12 + cardH + 96;
+}
+
+function drivePart(g: THREE.Group, meshes: THREE.Object3D[], node: SceneNode, grid: THREE.Texture): number {
+  const caddy = box(node.w - 26, 9, node.h - 34, bodyMaterial(0x131a17));
+  caddy.position.y = 4.5;
+  g.add(caddy);
+
+  const driveMat = new THREE.MeshStandardMaterial({ color: 0x4e5a60, metalness: 0.75, roughness: 0.4 });
+  for (const i of [0, 1]) {
+    const drive = new THREE.Mesh(new THREE.BoxGeometry(node.w * 0.6, 26, node.h * 0.38), driveMat);
+    drive.position.set(-node.w * 0.1 + i * 16, 22 + i * 30, -node.h * 0.14 + i * node.h * 0.32);
+    drive.castShadow = true;
+    g.add(drive);
+    if (i === 0) {
+      drive.userData.nodeId = node.id;
+      meshes.push(drive);
+    }
+
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        const screw = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 4, 8), goldMaterial());
+        screw.rotation.z = Math.PI / 2;
+        screw.position.set(
+          drive.position.x + sx * node.w * 0.3,
+          drive.position.y + sz * 9,
+          drive.position.z
+        );
+        screw.castShadow = false;
+        g.add(screw);
+      }
+    }
+  }
+
+  const stick = box(120, 6, 24, pcbMaterial(120, 24, grid));
+  stick.position.set(node.w * 0.24, 10, node.h * 0.34);
+  stick.userData.nodeId = node.id;
+  g.add(stick);
+  meshes.push(stick);
+
+  g.add(
+    cable(
+      [
+        { x: -20, y: 36, z: -node.h * 0.1 },
+        { x: 30, y: 62, z: 6 },
+        { x: 96, y: 40, z: node.h * 0.2 },
+        { x: 132, y: 12, z: node.h * 0.36 }
+      ],
+      0x7d2a2a,
+      3
+    )
+  );
+
+  return 22 + 30 + 13;
+}
+
+function emptyBay(g: THREE.Group, meshes: THREE.Object3D[], node: SceneNode): number {
+  cardSlot(g, node, 26);
+
+  // The card this bay is waiting for, drawn as an outline.
+  const ghost = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(node.w - 26, 64, 10)),
+    new THREE.LineBasicMaterial({ color: 0x5f8371, transparent: true, opacity: 0.5 })
+  );
+  ghost.position.y = 45;
+  g.add(ghost);
+
+  // The lead that used to feed it, unplugged and dropped on the board.
+  g.add(
+    cable(
+      [
+        { x: -node.w * 0.3, y: 12, z: 10 },
+        { x: -node.w * 0.1, y: 26, z: node.h * 0.2 },
+        { x: node.w * 0.18, y: 8, z: node.h * 0.3 }
+      ],
+      0x1d2422,
+      3.4
+    )
+  );
+
+  const plug = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 5.5, 26, 12), steelMaterial());
+  plug.rotation.z = Math.PI / 2;
+  plug.position.set(node.w * 0.18, 5, node.h * 0.3);
+  g.add(plug);
+
+  bayTarget(g, meshes, node, 44);
+  return 84;
+}
+
+function ioShield(g: THREE.Group, meshes: THREE.Object3D[], node: SceneNode): number {
+  const z = -node.h / 2 + 12;
+  const shield = box(node.w, 96, 6, steelMaterial());
+  shield.position.set(0, 48, z);
+  shield.userData.nodeId = node.id;
+  g.add(shield);
+  meshes.push(shield);
+
+  const port = bodyMaterial(0x090e0c);
+  for (const [px, py, pw, ph] of [
+    [-58, 66, 32, 16],
+    [-58, 44, 32, 16],
+    [-58, 22, 32, 16],
+    [6, 66, 26, 16],
+    [6, 44, 26, 16]
+  ]) {
+    const socket = box(pw, ph, 9, port);
+    socket.position.set(px, py, z + 5);
+    socket.castShadow = false;
+    g.add(socket);
+  }
+
+  const rj45 = box(32, 26, 9, port);
+  rj45.position.set(6, 22, z + 5);
+  g.add(rj45);
+
+  // The three audio jacks: the only coloured thing on the back of the machine.
+  [0x2f9a4a, 0xc04a86, 0x2f6ec0].forEach((color, i) => {
+    const jack = new THREE.Mesh(
+      new THREE.CylinderGeometry(5, 5, 9, 12),
+      new THREE.MeshStandardMaterial({
+        color,
+        emissive: new THREE.Color(color).multiplyScalar(0.4),
+        roughness: 0.6
+      })
+    );
+    jack.rotation.x = Math.PI / 2;
+    jack.position.set(node.w / 2 - 30, 30 + i * 18, z + 5);
+    g.add(jack);
+  });
+
+  // A serial header, and the ribbon that goes with it.
+  for (let i = 0; i < 10; i += 1) {
+    const pin = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 1.8, 12, 6), goldMaterial());
+    pin.position.set(-node.w * 0.3 + (i % 5) * 12, 6, node.h * 0.18 + Math.floor(i / 5) * 12);
+    pin.castShadow = false;
+    g.add(pin);
+  }
+
+  g.add(
+    cable(
+      [
+        { x: -node.w * 0.3, y: 10, z: node.h * 0.24 },
+        { x: -node.w * 0.45, y: 18, z: node.h * 0.34 },
+        { x: -node.w * 0.2, y: 8, z: node.h * 0.44 }
+      ],
+      0x3a4a58,
+      5
+    )
+  );
+
+  return 96;
+}
+
+function romChip(g: THREE.Group, meshes: THREE.Object3D[], node: SceneNode): number {
+  const chip = box(node.w * 0.62, 15, node.h * 0.62, bodyMaterial(0x232a26));
+  chip.position.set(-node.w * 0.13, 7.5, 0);
+  chip.userData.nodeId = node.id;
+  g.add(chip);
+  meshes.push(chip);
+
+  for (let x = -node.w * 0.3; x <= node.w * 0.3; x += 12) {
+    for (const side of [-1, 1]) {
+      const leg = box(4, 4, 10, goldMaterial());
+      leg.position.set(-node.w * 0.13 + x, 6, side * (node.h * 0.31 + 3));
+      leg.castShadow = false;
+      g.add(leg);
+    }
+  }
+
+  // The coin cell that keeps the clock alive between power cuts.
+  const holder = box(70, 10, 40, bodyMaterial(0x101714));
+  holder.position.set(node.w * 0.32, 2, 0);
+  const cell = new THREE.Mesh(new THREE.CylinderGeometry(29, 29, 6, 24), steelMaterial());
+  cell.position.set(node.w * 0.32, 8, 0);
+  g.add(holder, cell);
+
+  return 16;
+}
+
+function oscillator(g: THREE.Group, meshes: THREE.Object3D[], node: SceneNode): number {
+  const can = box(68, 18, 42, steelMaterial());
+  can.position.y = 9;
+  can.userData.nodeId = node.id;
+  g.add(can);
+  meshes.push(can);
+
+  for (const side of [-1, 1]) {
+    const lead = box(4, 5, 10, goldMaterial());
+    lead.position.set(side * 26, 5, 0);
+    g.add(lead);
+  }
+
+  return 19;
+}
+
+/** A bay we have no model for: still a slot, still something you can click. */
+function genericBay(g: THREE.Group, meshes: THREE.Object3D[], node: SceneNode, grid: THREE.Texture): number {
+  cardSlot(g, node, 24);
+
+  if (node.variant === 'socket') {
+    const ghost = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(node.w - 26, 52, 10)),
+      new THREE.LineBasicMaterial({ color: 0x5f8371, transparent: true, opacity: 0.5 })
+    );
+    ghost.position.y = 39;
+    g.add(ghost);
+    bayTarget(g, meshes, node, 40);
+    return 68;
+  }
+
+  const height = Math.max(48, Math.min(node.h - 22, 130));
+  const pcb = box(node.w - 26, height, 8, pcbMaterial(node.w - 26, height, grid));
+  pcb.position.y = 13 + height / 2;
+  pcb.userData.nodeId = node.id;
+  g.add(pcb);
+  meshes.push(pcb);
+
+  return 13 + height + 4;
+}
+
+function buildRig(scene: Scene, grid: THREE.Texture): BuiltScene {
+  const group = new THREE.Group();
+  const registry = new Map<string, THREE.Object3D[]>();
+  const tracePoints = new Map<string, THREE.Vector3[]>();
+  const plate = scene.plates[0];
+  if (!plate) return { group, registry, tracePoints };
+
+  // The board and everything standing in it — not the bench under it. Real
+  // points, not a box: a box around a bottom-heavy bench frames empty air.
+  const focus: THREE.Vector3[] = [];
+  for (const fx of [plate.x, plate.x + plate.w]) {
+    for (const fz of [plate.y, plate.y + plate.h]) {
+      focus.push(new THREE.Vector3(fx, 0, fz), new THREE.Vector3(fx, -10, fz));
+    }
+  }
+
+  const cx = plate.x + plate.w / 2;
+  const cz = plate.y + plate.h / 2;
+  const thickness = 9;
+  const trayY = -44;
+
+  // The tray: a bent ATX backplate, cut down and laid flat on a bench. It runs
+  // past the frame on purpose: the machine is the subject, not the bench.
+  const tray = new THREE.Mesh(
+    new THREE.BoxGeometry(plate.w + 96, 12, plate.h + 250),
+    new THREE.MeshStandardMaterial({ color: 0x252e2b, metalness: 0.6, roughness: 0.5 })
+  );
+  tray.position.set(cx, trayY, cz + 77);
+  tray.receiveShadow = true;
+  group.add(tray);
+
+  // The rear lip carries the machine's name, stencilled where a case badge
+  // would be if this thing had ever had a case.
+  const lip = new THREE.Mesh(
+    new THREE.BoxGeometry(plate.w + 96, 112, 16),
+    new THREE.MeshStandardMaterial({ color: BENCH.lip, metalness: 0.55, roughness: 0.48 })
+  );
+  lip.position.set(cx, trayY + 6 + 56, plate.y - 26);
+  lip.castShadow = true;
+  lip.receiveShadow = true;
+  group.add(lip);
+
+
+  const backGlow = glowBar(plate.w * 0.2, 4, 4, BENCH.neon);
+  backGlow.position.set(plate.x + 230, 24, plate.y - 17.2);
+  group.add(backGlow);
+
+  const coolGlow = glowBar(plate.w * 0.14, 4, 4, BENCH.neonCool);
+  coolGlow.position.set(plate.x + 470, 24, plate.y - 17.2);
+  group.add(coolGlow);
+
+  // Neon behind the board, washing the far edge of the bench.
+  const magenta = new THREE.PointLight(BENCH.neon, 380, 1700, 1);
+  magenta.position.set(plate.x + 320, 14, plate.y - 8);
+  const cool = new THREE.PointLight(BENCH.neonCool, 240, 1700, 1);
+  cool.position.set(plate.x + plate.w - 300, 14, plate.y - 8);
+  group.add(magenta, cool);
+
+  // The board itself, floating on brass posts above the tray. Scavenged boards
+  // are never the fresh green of a press shot, so the bench darkens it.
+  const boardMat = pcbMaterial(plate.w, plate.h, grid);
+  boardMat.color.setHex(0x8d9a92);
+  const board = new THREE.Mesh(new THREE.BoxGeometry(plate.w, thickness, plate.h), boardMat);
+  board.position.set(cx, -thickness / 2, cz);
+  board.receiveShadow = true;
+  board.castShadow = true;
+  group.add(board);
+
+  // A small corner marking, where a board this old would have had its revision
+  // stamped: the machine's identity, kept out of the callouts' way.
+  const corner = makeSilk(
+    [
+      { text: plate.designator, size: 20, color: COLOR.goldText, weight: 700 },
+      { text: plate.title, size: 30, color: COLOR.silk, weight: 700 }
+    ],
+    0.8
+  );
+  const cornerW = (corner.geometry as THREE.PlaneGeometry).parameters.width;
+  const cornerH = (corner.geometry as THREE.PlaneGeometry).parameters.height;
+  corner.rotation.x = -Math.PI / 2;
+  corner.position.set(plate.x + 28 + cornerW / 2, 0.6, plate.y + 12 + cornerH / 2);
+  group.add(corner);
+
+  const boardEdge = new THREE.LineSegments(
+    new THREE.EdgesGeometry(board.geometry),
+    new THREE.LineBasicMaterial({ color: 0x1f7a48 })
+  );
+  boardEdge.position.copy(board.position);
+  group.add(boardEdge);
+
+  const posts: [number, number][] = [
+    [plate.x + 54, plate.y + 54],
+    [plate.x + plate.w - 54, plate.y + 54],
+    [plate.x + 54, plate.y + plate.h - 54],
+    [plate.x + plate.w - 54, plate.y + plate.h - 54],
+    [plate.x + plate.w * 0.46, plate.y + 42],
+    [plate.x + plate.w * 0.46, plate.y + plate.h - 42],
+    [plate.x + plate.w * 0.74, plate.y + 42],
+    [plate.x + plate.w * 0.74, plate.y + plate.h - 42]
+  ];
+
+  for (const [px, pz] of posts) {
+    const post = new THREE.Mesh(
+      new THREE.CylinderGeometry(8, 9, 29, 12),
+      new THREE.MeshStandardMaterial({ color: 0xa9883f, metalness: 0.85, roughness: 0.32 })
+    );
+    post.position.set(px, -23.5, pz);
+    post.castShadow = true;
+
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(9.4, 1.6, 8, 20), goldMaterial());
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(px, 0.5, pz);
+
+    const hole = new THREE.Mesh(
+      new THREE.CircleGeometry(7.6, 18),
+      new THREE.MeshBasicMaterial({ color: 0x050706 })
+    );
+    hole.rotation.x = -Math.PI / 2;
+    hole.position.set(px, 0.45, pz);
+
+    group.add(post, ring, hole);
+  }
+
+  // Subsystem bands, painted on the face of the board.
+  for (const zone of scene.zones ?? []) {
+    const plane = new THREE.Mesh(
+      new THREE.PlaneGeometry(zone.w, zone.h),
+      new THREE.MeshBasicMaterial({ map: zoneTexture(zone), transparent: true, depthWrite: false })
+    );
+    plane.rotation.x = -Math.PI / 2;
+    plane.position.set(zone.x + zone.w / 2, 0.55, zone.y + zone.h / 2);
+    plane.renderOrder = 2;
+    group.add(plane);
+  }
+
+
+
+  // Copper, not neon: the bus belongs under the parts, not in front of them.
+  for (const trace of scene.traces) {
+    const mapper = (p: Point) => new THREE.Vector3(p.x, 2.4, p.y);
+    const copper = new THREE.Color(SIGNAL_COLORS[trace.signal]).multiplyScalar(0.5).getHex();
+    group.add(pointsToTrace(trace.points, mapper, copper, 0.85));
+    tracePoints.set(trace.id, trace.points.map(mapper));
+  }
+
+  for (const node of scene.nodes) {
+    const nodeGroup = new THREE.Group();
+    const meshes: THREE.Object3D[] = [];
+    const seated = node.variant === 'seated';
+    let top = 16;
+
+    if (seated && node.designator === 'CPU1') top = cpuPart(nodeGroup, meshes, node);
+    else if (seated && node.designator === 'MEM1') top = dimmPart(nodeGroup, meshes, node, grid);
+    else if (seated && node.designator === 'GFX1') top = gpuPart(nodeGroup, meshes, node, grid);
+    else if (seated && node.designator === 'NET1') top = nicPart(nodeGroup, meshes, node, grid);
+    else if (seated && node.designator === 'STO1') top = drivePart(nodeGroup, meshes, node, grid);
+    else if (node.designator === 'SND1') top = emptyBay(nodeGroup, meshes, node);
+    else if (node.designator === 'IO1') top = ioShield(nodeGroup, meshes, node);
+    else if (node.designator === 'BIOS') top = romChip(nodeGroup, meshes, node);
+    else if (node.designator === 'CLK1') top = oscillator(nodeGroup, meshes, node);
+    else top = genericBay(nodeGroup, meshes, node, grid);
+
+    if (node.dim) {
+      nodeGroup.traverse((child) => {
+        if (child instanceof THREE.Mesh && !child.userData.pick) {
+          const material = child.material as THREE.MeshStandardMaterial;
+          material.transparent = true;
+          material.opacity = 0.45;
+        }
+      });
+    }
+
+    const isBay = node.variant === 'seated' || node.variant === 'socket';
+    const label = makeLabel(
+      isBay
+        ? node.h < 90
+          ? [
+              {
+                text: `${node.designator} · ${node.title}`,
+                size: 30,
+                color: node.dim ? COLOR.dim : COLOR.goldText,
+                weight: 600
+              }
+            ]
+          : [
+              { text: node.designator, size: 30, color: COLOR.goldText, weight: 600 },
+              { text: node.title, size: 34, color: node.dim ? COLOR.dim : COLOR.silk, weight: 600 },
+              {
+                text: node.lines[0] ?? node.subtitle,
+                size: 24,
+                color: node.dim ? '#c4dbc9' : '#e2f1e8',
+                weight: 600
+              }
+            ]
+        : node.variant === 'component'
+          ? [
+              { text: `${node.designator} · ${node.title}`, size: 28, color: COLOR.silk, weight: 600 },
+              ...(node.lines[0] ? [{ text: node.lines[0], size: 20, color: COLOR.dim }] : [])
+            ]
+          : [{ text: `${node.designator} · ${node.title}`, size: 28, color: COLOR.silk, weight: 600 }],
+      3,
+      isBay
+        ? // Sized to the bay it belongs to, as before: the label must not drift
+          // over a neighbour's socket now that it floats above the part.
+          { w: node.w * 0.92, h: Math.max(node.h * (node.h < 90 ? 0.7 : 0.86), node.h < 90 ? 0 : 96) }
+        : { w: node.w * 0.86, h: node.h * 0.6 }
+    );
+    // Callouts ride a little above their part: at bench angles the board's own
+    // band headings run along the near edge, and the two must not sit on top of
+    // one another.
+    label.position.set(0, top + label.scale.y / 2 + (isBay ? 36 : 12), 0);
+    nodeGroup.add(label);
+
+    if (node.severity) {
+      const led = new THREE.Mesh(
+        new THREE.SphereGeometry(4, 10, 10),
+        new THREE.MeshBasicMaterial({ color: SEVERITY[node.severity] })
+      );
+      led.position.set(node.w / 2 - 16, top + 6, 10);
+      nodeGroup.add(led);
+    }
+
+    nodeGroup.position.set(node.x + node.w / 2, 0, node.y + node.h / 2);
+    group.add(nodeGroup);
+    registry.set(node.id, meshes);
+    focus.push(new THREE.Vector3(node.x + node.w / 2, top, node.y + node.h / 2));
+    focus.push(new THREE.Vector3(node.x + node.w / 2, top + label.scale.y + 26, node.y + node.h / 2));
+  }
+
+  return { group, registry, tracePoints, focus };
 }
 
 function buildFlat(scene: Scene, grid: THREE.Texture): BuiltScene {
@@ -825,6 +1534,7 @@ export function Scene3D({ scene, selected, onSelect, onOpen }: Props) {
   const contentRef = useRef<THREE.Group | null>(null);
   const registryRef = useRef<Map<string, THREE.Object3D[]>>(new Map());
   const tracePointsRef = useRef<Map<string, THREE.Vector3[]>>(new Map());
+  const focusRef = useRef<THREE.Vector3[] | null>(null);
   const pulsesRef = useRef<{ mesh: THREE.Mesh; points: THREE.Vector3[]; offset: number }[]>([]);
   const gridRef = useRef<THREE.Texture>(gridTexture());
   const floorRef = useRef<THREE.GridHelper | null>(null);
@@ -853,43 +1563,120 @@ export function Scene3D({ scene, selected, onSelect, onOpen }: Props) {
     const scene3D = threeSceneRef.current;
     if (!camera || !controls || !content) return;
 
-    const box3 = new THREE.Box3().setFromObject(content);
-    if (box3.isEmpty()) return;
+    // A zero-height stage during a layout switch makes the aspect NaN, and one
+    // NaN projection is enough to wedge the camera for good.
+    if (!Number.isFinite(camera.aspect) || camera.aspect <= 0) {
+      camera.aspect = 1;
+      camera.updateProjectionMatrix();
+    }
+
+    const focus = focusRef.current;
+    const points: THREE.Vector3[] = focus && focus.length > 0 ? focus : [];
+    if (points.length === 0) {
+      const box3 = new THREE.Box3().setFromObject(content);
+      for (const x of [box3.min.x, box3.max.x]) {
+        for (const y of [box3.min.y, box3.max.y]) {
+          for (const z of [box3.min.z, box3.max.z]) points.push(new THREE.Vector3(x, y, z));
+        }
+      }
+    }
+
+    const bounds = new THREE.Box3().setFromPoints(points);
+    if (bounds.isEmpty()) return;
 
     const center = new THREE.Vector3();
     const size = new THREE.Vector3();
-    box3.getCenter(center);
-    box3.getSize(size);
+    bounds.getCenter(center);
+    bounds.getSize(size);
 
-    const vFov = THREE.MathUtils.degToRad(camera.fov);
-    const hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
-    const margin = kind === 'rack' ? 0.92 : kind === 'rig' ? 1.04 : 1.1;
-    // Frame the board's own extents rather than its bounding sphere: a wide,
-    // flat board inside a sphere gets framed by a corner that is never on screen.
-    const distanceV = size.y / 2 / Math.tan(vFov / 2);
-    const distanceH = size.x / 2 / Math.tan(hFov / 2);
-    const distance = Math.max(distanceV, distanceH) * margin + size.z / 2;
+    const direction =
+      kind === 'rack'
+        ? new THREE.Vector3(0.04, 1.05, 1.1).normalize()
+        : kind === 'rig'
+          ? // Three-quarter view. Straight on, a board is just a rectangle
+            // with rectangles on it; from above and to one side, the hardware
+            // standing in it reads as a machine.
+            new THREE.Vector3(0.19, 0.9, 1).normalize()
+          : new THREE.Vector3(0, 0, 1);
 
-    // Fog is a depth cue, not a curtain: keep it well behind the board, or the
+    // Fit by projection rather than a bounding sphere: a bench seen at an
+    // angle is widest across a diagonal, and a sphere would frame empty air.
+    const corners = points;
+
+    const pad = kind === 'rig' ? 0.95 : kind === 'rack' ? 0.93 : 0.9;
+    const toView = new THREE.Vector3();
+    const fits = (distance: number) => {
+      camera.position.copy(center).addScaledVector(direction, distance);
+      camera.lookAt(center);
+      camera.updateMatrixWorld();
+      return corners.every((corner) => {
+        // A point behind the camera projects near the middle of the frame, so
+        // it would otherwise "fit" and pull the camera inside the board.
+        toView.copy(corner).applyMatrix4(camera.matrixWorldInverse);
+        if (!Number.isFinite(toView.z) || toView.z > -camera.near) return false;
+        const projected = corner.clone().project(camera);
+        if (!Number.isFinite(projected.x) || !Number.isFinite(projected.y)) return false;
+        return Math.abs(projected.x) <= pad && Math.abs(projected.y) <= pad;
+      });
+    };
+
+    const from = camera.position.clone();
+    const fromTarget = controls.target.clone();
+
+    let near = 10;
+    let far = size.length() * 4 + 800;
+    for (let step = 0; step < 26; step += 1) {
+      const mid = (near + far) / 2;
+      if (fits(mid)) far = mid;
+      else near = mid;
+    }
+    const distance = far;
+
+    // A tilted board is bottom-heavy: its parts rise off the far half, so the
+    // box centre sits above the thing you actually see. Walk the aim onto the
+    // centre of the projected silhouette instead.
+    const aim = center.clone();
+    for (let pass = 0; pass < 2; pass += 1) {
+      camera.position.copy(aim).addScaledVector(direction, distance);
+      camera.lookAt(aim);
+      camera.updateMatrixWorld();
+
+      let lowX = Infinity;
+      let highX = -Infinity;
+      let lowY = Infinity;
+      let highY = -Infinity;
+      for (const corner of corners) {
+        const p = corner.clone().project(camera);
+        lowX = Math.min(lowX, p.x);
+        highX = Math.max(highX, p.x);
+        lowY = Math.min(lowY, p.y);
+        highY = Math.max(highY, p.y);
+      }
+
+      const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * distance;
+      const halfW = halfH * camera.aspect;
+      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+      const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+      aim
+        .addScaledVector(right, ((lowX + highX) / 2) * halfW)
+        .addScaledVector(up, ((lowY + highY) / 2) * halfH);
+    }
+
+    // Fog is a depth cue, not a curtain: keep it well behind the bench, or the
     // whole scene fades into the void at this camera distance.
     if (scene3D?.fog instanceof THREE.Fog) {
       scene3D.fog.near = distance * 1.5;
       scene3D.fog.far = distance * 3.4;
     }
 
-    const direction =
-      kind === 'rack'
-        ? new THREE.Vector3(0.04, 1.05, 1.1).normalize()
-        : kind === 'rig'
-          ? new THREE.Vector3(0.02, 0.34, 1).normalize()
-          : new THREE.Vector3(0, 0, 1);
-    const offset = direction.multiplyScalar(distance);
-
+    const rest = aim.clone().addScaledVector(direction, distance);
+    const start = Number.isFinite(from.x) && Number.isFinite(from.y) && Number.isFinite(from.z) ? from : rest;
+    camera.position.copy(start);
     viewAnimRef.current = {
-      from: camera.position.clone(),
-      to: center.clone().add(offset),
-      fromTarget: controls.target.clone(),
-      toTarget: center.clone(),
+      from: start,
+      to: rest,
+      fromTarget: Number.isFinite(fromTarget.x) ? fromTarget : aim.clone(),
+      toTarget: aim,
       start: performance.now(),
       duration: 620
     };
@@ -913,7 +1700,9 @@ export function Scene3D({ scene, selected, onSelect, onOpen }: Props) {
     const built =
       scene.kind === 'rack'
         ? buildRack(scene, gridRef.current)
-        : buildFlat(scene, gridRef.current);
+        : scene.kind === 'rig'
+          ? buildRig(scene, gridRef.current)
+          : buildFlat(scene, gridRef.current);
 
     content.add(built.group);
     registryRef.current = built.registry;
@@ -924,6 +1713,12 @@ export function Scene3D({ scene, selected, onSelect, onOpen }: Props) {
     box3.getCenter(center);
     built.group.position.sub(center);
     content.position.set(0, 0, 0);
+
+    // The focus points are measured before the group is re-centred; move them
+    // with the group so the camera frames the machine rather than the bench.
+    focusRef.current = built.focus
+      ? built.focus.map((point) => point.clone().sub(center))
+      : null;
 
     if (floorRef.current) floorRef.current.visible = scene.kind === 'rack';
 
@@ -1103,8 +1898,9 @@ export function Scene3D({ scene, selected, onSelect, onOpen }: Props) {
     renderer.domElement.addEventListener('pointermove', onPointerMove);
 
     const resize = () => {
-      const width = host.clientWidth || 800;
-      const height = host.clientHeight || 600;
+      const width = host.clientWidth;
+      const height = host.clientHeight;
+      if (width < 2 || height < 2) return;
       renderer.setSize(width, height);
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
