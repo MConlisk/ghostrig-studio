@@ -33,7 +33,11 @@ If the project later needs the runtime server-side, `web/src/cscript` and `web/s
 | `web/src/hw/hardware.ts` | The `Hardware` and `TransferMode` host objects |
 | `web/src/hw/bios.ts` | POST, bus link test, option ROM loading, hand-off |
 | `web/src/hw/workloads.ts` | The three Act I workloads and their measurements |
-| `web/tools/boot.mjs` | Headless boot + profiler; exit code gates the behaviour |
+| `web/src/hw/roms.ts` | The browser's option ROM map, inlined from `content/act1` |
+| `web/src/scene.ts` | Scene grammar, plus `rigScene`: rig → board, zone, socket, part, bus stub |
+| `web/src/components/BootScreen.tsx` | The POST log, on the boot screen |
+| `web/tools/boot.mjs` | Headless boot + profiler + board projection; exit code gates the behaviour |
+| `web/tools/swap.mjs` | Hot-swap check: warm a cache, replace the module, prove it carried |
 
 ## Steps
 
@@ -43,7 +47,7 @@ If the project later needs the runtime server-side, `web/src/cscript` and `web/s
 - [x] Parser: `module Name;`, `@Attribute(args)`, `public`/`private`, `const`, `var`, typed fields, functions with parameters, `if`/`else`, `while`, `for`, `return`, blocks.
 - [x] Expressions: assignment and compound assignment, `++`/`--`, precedence climbing over `|| && == != < > <= >= + - * / %`, member access, indexing, calls, `new T[n]`, literals.
 - [x] `CSC0200` when `module Name;` does not match the filename; `CSC0201` when a `.drv` has no `@Driver`; `CSC0202` when `@Budget` is attached to a field.
-- [x] All six shipped drivers parse.
+- [x] All six shipped drivers parse, install and boot (`npm run boot`, exit 0), and the same rig projects onto the board (`BOARD` section, all checks pass).
 
 ### 1.2 Runtime — checked
 
@@ -76,19 +80,19 @@ The constants are **calibrated to the story's readouts**. Recorded here so nobod
 - [x] POST ends with a hand-off line naming `/boot/kernel`.
 - [ ] The kernel does not exist yet. Boot stops at the hand-off (phase 2).
 
-### 1.6 Hot-swap — written, not checked
+### 1.6 Hot-swap — checked
 
 - [x] `ModuleHost.install` snapshots `@Persist` fields from the module it replaces and re-applies them to the new image.
-- [ ] No run has swapped a module and compared state before and after. The storage fix depends on this (its 32-line cache is `@Persist`), so it must be checked before phase 2 relies on it.
+- [x] `npm run swap` warms the fixed `StorageController`'s 32-line cache with 11 sectors, installs a new build over it, and re-reads the same sectors: the `@Persist` fields are identical, the interpreter object is new, and the reads cost **0 device fetches**.
+- [x] Control: the same build with its `@Persist` attributes stripped carries nothing, and the same 11 reads all miss. The control is what makes the first result about the carry-over rather than about luck.
 
-### 1.7 The board in 3D — not started
+### 1.7 The board in 3D — checked
 
-The rig exists as data. It does not exist on screen yet.
-
-- [ ] `scene.ts`: rig → plate, subsystem → zone band, socket → slot, part → card, capability → pin label, driver failure → fault LED.
-- [ ] `Scene3D.tsx`: draw zones and seated parts; keep the existing picking and pulse behaviour.
-- [ ] Boot screen: the POST log on a panel, in the order the BIOS produced it.
-- [ ] Empty sockets and inert parts are visible as empty and inert.
+- [x] `scene.ts` → `rigScene`: one motherboard plate, seven subsystem zone bands, one node per socket, the seated part as a card, capability pins as its meta line, the driver and POST result as its lines, and a bus stub from every socket to the backplane spine.
+- [x] `Scene3D.tsx`: zone bands are painted with their tint, status and keep-out; seated parts are drawn as cards in a recessed bay with gold contacts, edge fingers and retention clips; CPU and GPU get a heatsink.
+- [x] Boot screen: `BootScreen` renders `report.lines` in the order the BIOS produced them, on a CRT panel; selecting a socket highlights its lines.
+- [x] Empty sockets and inert parts are visible as empty and inert: `SND1` is a translucent bay labelled `EMPTY`, and the CPU, memory and serial parts print `no driver · inert`.
+- [x] `npm run boot` asserts the projection: 1 motherboard, 7 zones, 7 sockets, 6 seated parts, 1 empty bay, 8 bus traces, no fault LEDs on a clean POST.
 
 ### 1.8 The authoring loop — not started
 
@@ -105,14 +109,21 @@ cd web && npm run boot
 - exit 0: both rigs boot, each stock driver misses its target, each fixed driver meets it.
 - exit 1: a rig failed to boot, a stock driver met its target, or a fixed driver missed it.
 
+Hot-swap, its own gate:
+
+```
+cd web && npm run swap
+```
+
+- exit 0: a warm `@Persist` cache survives a module replacement with zero device fetches, and the same build without `@Persist` starts cold.
+- exit 1: state was lost across the swap, or the control unexpectedly kept it.
+
 Then, for 1.7:
 
-- [ ] `npm run build` passes.
-- [ ] The dev server renders the rig with a part in each zone and an empty audio socket.
-- [ ] The boot screen shows the POST log the harness prints.
-- [ ] Clicking a part selects the card the tree selects.
-
-Not checkable here: whether a player reads the board and finds the NIC without being told. That needs a person at a screen.
+- [x] `npm run build` passes.
+- [x] `npm run boot` asserts the board's structure on every run, not just once.
+- [x] The built app is served by the ASP.NET host and loads the machine view.
+- [ ] A person has read the board and found the NIC without being told. That is the real acceptance test and it needs a human at a screen; it is not claimed here.
 
 ## Out of scope
 

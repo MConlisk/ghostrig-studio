@@ -32,6 +32,7 @@ The whole system is a **3D explorer**: motherboards lie flat in a rack, cards st
 
 ## What it does today (v0.3)
 
+- **A bootable machine** — the Kestrel K7 rig boots in the browser from the same six option ROMs the headless harness uses. The machine view is the first screen: the board shows its subsystem zones, every socket and the part seated in it, and the POST log runs on the boot screen. Selecting a socket reads its capabilities, option ROM and POST result.
 - **A navigable 3D machine** — a three.js scene with an orbit camera: drag to orbit, scroll to zoom, right-drag to pan, click to select and highlight, double-click to descend, signal pulses travelling the selected net. Boards cast shadows onto a floor grid, cards stand perpendicular to their motherboards, ICs and dies extrude out of their faces.
 - **Opens real C# workspaces** — `.sln`, `.slnx`, `.csproj` or a directory. MSBuild resolves project and package references exactly as `dotnet build` would.
 - **Four-level board model** — namespace → motherboard, type → card, method → IC, state member → component. The tree and the canvas use the same grammar.
@@ -63,7 +64,8 @@ GHOSTRIG_WORKSPACE=/path/to/YourSolution.sln dotnet run --project src/GhostRig.S
 Boot the machine (headless):
 
 ```bash
-cd web && npm run boot     # POST log, then stock vs fixed profiler; exit 1 if the behaviour drifts
+cd web && npm run boot     # POST log, board projection, then stock vs fixed profiler; exit 1 if the behaviour drifts
+cd web && npm run swap     # hot-swap check: a warm @Persist cache survives a driver swap; exit 1 if it does not
 ```
 
 Front-end development:

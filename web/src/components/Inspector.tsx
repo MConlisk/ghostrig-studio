@@ -1,10 +1,14 @@
 import type { Atlas, Board, Fault, Netlist } from '../types';
 import { SIGNAL_LABELS, SYMBOL_LABELS, SYMBOL_PREFIX, isMethod, symbolFor } from '../scene';
+import type { BootReport } from '../hw/bios';
+import type { Rig } from '../hw/rig';
 
-export type Mode = 'rack' | 'card' | 'die';
+export type Mode = 'rig' | 'rack' | 'card' | 'die';
 
 interface Props {
   mode: Mode;
+  rig: Rig | null;
+  boot: BootReport | null;
   atlas: Atlas | null;
   card: Board | null;
   netlist: Netlist | null;
@@ -49,6 +53,8 @@ function FaultList({ faults, onOpenFault }: { faults: Fault[]; onOpenFault: (fau
 
 export function Inspector({
   mode,
+  rig,
+  boot,
   atlas,
   card,
   netlist,
@@ -57,10 +63,23 @@ export function Inspector({
   onOpenMember,
   onOpenFault
 }: Props) {
-  const faults = mode === 'die' && netlist ? netlist.faults : mode === 'card' && card ? card.faults : atlas?.faults ?? [];
+  const faults =
+    mode === 'rig'
+      ? []
+      : mode === 'die' && netlist
+        ? netlist.faults
+        : mode === 'card' && card
+          ? card.faults
+          : atlas?.faults ?? [];
   const selectedBlock = netlist?.nodes.find((node) => node.id === selected);
   const selectedPart = card?.pins.find((pin) => pin.id === selected);
   const selectedType = atlas?.types.find((type) => type.id === selected);
+  const selectedSocket =
+    mode === 'rig' && rig ? rig.sockets.find((socket) => socket.designator === selected) ?? null : null;
+  const selectedPost =
+    selectedSocket && boot
+      ? boot.parts.find((part) => part.designator === selectedSocket.designator) ?? null
+      : null;
 
   return (
     <div className="inspector">
@@ -222,7 +241,107 @@ export function Inspector({
         </>
       )}
 
-      <FaultList faults={faults} onOpenFault={onOpenFault} />
+      {mode === 'rig' && rig && (
+        <>
+          <div className="panel-title">MACHINE · {rig.board.toUpperCase()}</div>
+          <div className="sig">{rig.name}</div>
+          <div className="kv">
+            <span>clock</span>
+            <b>{(rig.clockHz / 1_000_000).toFixed(0)} MHz</b>
+          </div>
+          <div className="kv">
+            <span>memory</span>
+            <b>{Math.round(rig.memoryBytes / (1024 * 1024))} MiB</b>
+          </div>
+          <div className="kv">
+            <span>sockets</span>
+            <b>
+              {rig.sockets.length} · {rig.sockets.filter((socket) => socket.part).length} parts
+            </b>
+          </div>
+          <div className="kv">
+            <span>post</span>
+            <b className={boot?.halted ? 'status-error' : ''}>
+              {boot ? (boot.halted ? 'halted' : 'ok') : 'not run'}
+              {boot ? ` · ${boot.installed.length} modules` : ''}
+            </b>
+          </div>
+
+          {selectedSocket ? (
+            <>
+              <div className="panel-title">SOCKET · {selectedSocket.designator}</div>
+              <div className="sig">
+                {selectedSocket.part ? selectedSocket.part.model : 'empty bay'}
+              </div>
+              <div className="kv">
+                <span>bus</span>
+                <b>
+                  {selectedSocket.bus} · {selectedSocket.width}-wide
+                </b>
+              </div>
+
+              {selectedSocket.part ? (
+                <>
+                  <div className="kv">
+                    <span>vendor</span>
+                    <b>{selectedSocket.part.vendor}</b>
+                  </div>
+                  <div className="kv">
+                    <span>driver</span>
+                    <b>{selectedSocket.part.driver ?? 'none · inert'}</b>
+                  </div>
+                  {selectedPost?.romPath && (
+                    <div className="kv">
+                      <span>rom</span>
+                      <b className="ellipsis" title={selectedPost.romPath}>
+                        {selectedPost.romPath}
+                      </b>
+                    </div>
+                  )}
+
+                  <div className="panel-title">CAPABILITIES</div>
+                  {selectedSocket.part.capabilities.map((capability) => (
+                    <div className="kv" key={capability.name}>
+                      <span>{capability.name}</span>
+                      <b>
+                        {capability.value}
+                        {capability.unit ? ` ${capability.unit}` : ''}
+                      </b>
+                    </div>
+                  ))}
+
+                  {selectedPost && (
+                    <div className="kv">
+                      <span>post</span>
+                      <b className={selectedPost.ok ? '' : 'status-error'}>
+                        {selectedPost.ok
+                          ? `ok · ${selectedPost.entryPoints.join(' ') || 'no entry point'}`
+                          : 'halted'}
+                      </b>
+                    </div>
+                  )}
+                  {selectedPost?.diagnostics
+                    .filter((diagnostic) => diagnostic.severity === 'error')
+                    .map((diagnostic) => (
+                      <div className="kv" key={`${diagnostic.code}-${diagnostic.line}`}>
+                        <span>{diagnostic.code}</span>
+                        <b>
+                          L{diagnostic.line} {diagnostic.message}
+                        </b>
+                      </div>
+                    ))}
+                </>
+              ) : (
+                <div className="empty-note">No part seated. The bay is wired and waiting.</div>
+              )}
+            </>
+          ) : (
+            <div className="empty-note">Select a socket on the board to read its part and its option ROM.</div>
+          )}
+        </>
+      )}
+
+      {mode !== 'rig' && <FaultList faults={faults} onOpenFault={onOpenFault} />}
     </div>
   );
 }

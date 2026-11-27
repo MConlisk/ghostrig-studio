@@ -1,4 +1,6 @@
-import type { Atlas, Board, BoardSummary, Fault, Netlist, Signal } from './types';
+import type { Atlas, Board, BoardSummary, Fault, Netlist, Signal } from './types.ts';
+import type { BootReport } from './hw/bios';
+import type { Rig, Subsystem } from './hw/rig';
 
 export const SIGNAL_COLORS: Record<Signal, string> = {
   execution: '#ff911c',
@@ -63,7 +65,20 @@ export const SYMBOL_PREFIX: Record<ComponentSymbol, string> = {
   testpoint: 'TP'
 };
 
-export type Variant = 'card' | 'ic' | 'component' | 'block';
+export type Variant = 'card' | 'ic' | 'component' | 'block' | 'seated' | 'socket';
+
+/** A subsystem band painted on the motherboard, behind its sockets. */
+export interface Zone {
+  id: Subsystem;
+  label: string;
+  caption: string;
+  tint: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  status: 'ok' | 'empty' | 'fault';
+}
 
 export interface Point {
   x: number;
@@ -134,11 +149,13 @@ export interface Scene {
   plates: Plate[];
   nodes: SceneNode[];
   traces: SceneTrace[];
-  kind: 'rack' | 'card' | 'die' | 'empty';
+  kind: 'rig' | 'rack' | 'card' | 'die' | 'empty';
   caption: string;
+  /** Subsystem bands, only on a rig's motherboard. */
+  zones?: Zone[];
 }
 
-export const EMPTY_SCENE: Scene = { plates: [], nodes: [], traces: [], kind: 'empty', caption: '' };
+export const EMPTY_SCENE: Scene = { plates: [], nodes: [], traces: [], zones: [], kind: 'empty', caption: '' };
 
 export function severityRank(faults: Fault[]): 'error' | 'warning' | 'info' | undefined {
   if (faults.some((f) => f.severity === 'error')) return 'error';
@@ -233,6 +250,214 @@ function routeVertical(a: Point, b: Point): Point[] {
 
 function routeLoopVertical(a: Point, b: Point, channelX: number): Point[] {
   return [a, { x: a.x + 20, y: a.y + 20 }, { x: channelX, y: a.y + 20 }, { x: channelX, y: b.y + 20 }, { x: b.x + 20, y: b.y + 20 }, b];
+}
+
+// ---------------------------------------------------------------------------
+// Rig: the machine the drivers run on. One board, subsystem zones, sockets,
+// and the part in each socket. Nothing here is decorative: the parts are the
+// rig's own data, and the zones are the subsystems it advertises.
+// ---------------------------------------------------------------------------
+
+const RIG_BOARD_W = 1240;
+const RIG_BOARD_H = 900;
+/** The backplane bus runs along the bottom edge; every socket stub joins it. */
+const RIG_BUS_Y = 852;
+
+interface ZonePlan {
+  subsystem: Subsystem;
+  label: string;
+  caption: string;
+  tint: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+const RIG_ZONES: ZonePlan[] = [
+  { subsystem: 'compute', label: 'CPU', caption: 'processor · memory', tint: '#e8bc44', x: 26, y: 104, w: 360, h: 356 },
+  { subsystem: 'graphics', label: 'GFX', caption: 'graphics', tint: '#ff911c', x: 402, y: 104, w: 470, h: 356 },
+  { subsystem: 'network', label: 'NET', caption: 'network', tint: '#40afff', x: 888, y: 104, w: 326, h: 356 },
+  { subsystem: 'storage', label: 'STO', caption: 'storage', tint: '#26e0c6', x: 26, y: 476, w: 360, h: 300 },
+  { subsystem: 'audio', label: 'SND', caption: 'audio', tint: '#ff6fd8', x: 402, y: 476, w: 240, h: 300 },
+  { subsystem: 'io', label: 'IO', caption: 'serial', tint: '#76ff84', x: 658, y: 476, w: 246, h: 300 },
+  { subsystem: 'logic', label: 'LOGIC', caption: 'firmware · clock', tint: '#ba76ff', x: 920, y: 476, w: 294, h: 300 }
+];
+
+/** Socket footprints, in board coordinates. A socket is a bay, not a part. */
+const SOCKET_BOX: Record<string, { x: number; y: number; w: number; h: number }> = {
+  CPU1: { x: 52, y: 164, w: 196, h: 186 },
+  MEM1: { x: 52, y: 368, w: 310, h: 62 },
+  GFX1: { x: 428, y: 170, w: 418, h: 206 },
+  NET1: { x: 912, y: 170, w: 278, h: 168 },
+  STO1: { x: 52, y: 540, w: 310, h: 176 },
+  SND1: { x: 428, y: 540, w: 192, h: 108 },
+  IO1: { x: 682, y: 540, w: 198, h: 150 }
+};
+
+/** The last socket in a zone hangs off the right edge, so it routes left. */
+function channelFor(plan: ZonePlan): number {
+  return plan.x + plan.w + 8 <= RIG_BOARD_W - 16 ? plan.x + plan.w + 8 : plan.x - 8;
+}
+
+function capabilityText(part: { capabilities: { name: string; value: number | string; unit?: string }[] }): string[] {
+  return part.capabilities
+    .slice(0, 2)
+    .map((c) => `${c.name} ${c.value}${c.unit ? ` ${c.unit}` : ''}`);
+}
+
+/**
+ * Project a rig onto the scene grammar.
+ *
+ * A missing part is drawn, not omitted: an empty socket in the audio bay is a
+ * fact about *this* machine, and a part with no driver is drawn with an amber
+ * LED rather than quietly looking healthy. The POST report is optional so the
+ * board can be drawn before the BIOS has run.
+ */
+export function rigScene(rig: Rig, report: BootReport | null = null): Scene {
+  const reports = new Map((report?.parts ?? []).map((part) => [part.designator, part]));
+  const seated = rig.sockets.filter((socket) => socket.part).length;
+
+  const zones: Zone[] = RIG_ZONES.map((plan) => {
+    const inZone = rig.sockets.filter((socket) => socket.subsystem === plan.subsystem);
+    const fault = inZone.some((socket) => reports.get(socket.designator)?.ok === false);
+    const vacant = inZone.length > 0 && inZone.every((socket) => !socket.part);
+
+    return {
+      id: plan.subsystem,
+      label: plan.label,
+      caption: plan.caption,
+      tint: plan.tint,
+      x: plan.x,
+      y: plan.y,
+      w: plan.w,
+      h: plan.h,
+      status: fault ? 'fault' : vacant ? 'empty' : 'ok'
+    };
+  });
+
+  const nodes: SceneNode[] = [];
+  const traces: SceneTrace[] = [];
+
+  for (const socket of rig.sockets) {
+    const box = SOCKET_BOX[socket.designator];
+    const plan = RIG_ZONES.find((zone) => zone.subsystem === socket.subsystem);
+    if (!box || !plan) continue;
+
+    const part = socket.part;
+    const post = reports.get(socket.designator);
+
+    nodes.push({
+      id: socket.designator,
+      x: box.x,
+      y: box.y,
+      w: box.w,
+      h: box.h,
+      variant: part ? 'seated' : 'socket',
+      symbol: 'socket',
+      designator: socket.designator,
+      title: part ? part.model : 'EMPTY',
+      subtitle: `${socket.bus.toUpperCase()} · ${socket.width}-wide`,
+      meta: part ? capabilityText(part) : [],
+      lines: part
+        ? [
+            part.driver ? `driver ${part.driver}` : 'no driver · inert',
+            post
+              ? post.ok
+                ? `POST ok · ${post.entryPoints[0] ?? 'no entry point'}`
+                : 'POST halted'
+              : 'not posted'
+          ]
+        : ['no part seated'],
+      severity: post && !post.ok ? 'error' : undefined,
+      dim: !part,
+      pads: []
+    });
+
+    const from = { x: box.x + box.w / 2, y: box.y + box.h + 8 };
+    const channel = channelFor(plan);
+
+    traces.push({
+      id: `bus:${socket.designator}`,
+      points: [
+        from,
+        { x: from.x, y: from.y + 12 },
+        { x: channel, y: from.y + 12 },
+        { x: channel, y: RIG_BUS_Y }
+      ],
+      signal: 'integer',
+      fromId: socket.designator,
+      toId: 'BUS',
+      kind: 'bus'
+    });
+  }
+
+  const posted = report ? !report.halted : null;
+
+  nodes.push(
+    {
+      id: 'BIOS',
+      x: 948,
+      y: 548,
+      w: 238,
+      h: 92,
+      variant: 'component',
+      symbol: 'memory',
+      designator: 'U1',
+      title: 'GHOSTRIG BIOS 1.0',
+      subtitle: 'mask ROM · option ROM loader',
+      meta: [`${report?.installed.length ?? 0} modules`],
+      lines: [posted === null ? 'not posted' : posted ? 'POST ok' : 'POST halted'],
+      severity: posted === false ? 'error' : undefined,
+      pads: []
+    },
+    {
+      id: 'CLK1',
+      x: 948,
+      y: 668,
+      w: 150,
+      h: 64,
+      variant: 'component',
+      symbol: 'crystal',
+      designator: 'Y1',
+      title: `${(rig.clockHz / 1_000_000).toFixed(0)} MHz`,
+      subtitle: 'system oscillator',
+      meta: [],
+      lines: [],
+      pads: []
+    }
+  );
+
+  traces.push({
+    id: 'bus:spine',
+    points: [
+      { x: 40, y: RIG_BUS_Y },
+      { x: 1224, y: RIG_BUS_Y }
+    ],
+    signal: 'integer',
+    kind: 'bus'
+  });
+
+  return {
+    plates: [
+      {
+        kind: 'motherboard',
+        x: 0,
+        y: 0,
+        w: RIG_BOARD_W,
+        h: RIG_BOARD_H,
+        designator: rig.board.toUpperCase(),
+        title: rig.name,
+        subtitle: `${seated} parts · ${rig.sockets.length - seated} empty · ${(rig.clockHz / 1_000_000).toFixed(0)} MHz`,
+        slots: []
+      }
+    ],
+    zones,
+    nodes,
+    traces,
+    kind: 'rig',
+    caption: `${zones.length} zones · ${rig.sockets.length} sockets · ${seated} parts · POST ${posted === null ? 'not run' : posted ? 'ok' : 'halted'}`
+  };
 }
 
 // ---------------------------------------------------------------------------

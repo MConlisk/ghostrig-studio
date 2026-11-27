@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import type { Plate, Point, Scene, SceneNode, SceneTrace } from '../scene';
+import type { Plate, Point, Scene, SceneNode, SceneTrace, Zone } from '../scene';
 import { SIGNAL_COLORS } from '../scene';
 
 interface Props {
@@ -144,6 +144,70 @@ function gridTexture(): THREE.Texture {
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
+  return texture;
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const value = Number.parseInt(hex.replace('#', ''), 16);
+  return `rgba(${(value >> 16) & 0xff}, ${(value >> 8) & 0xff}, ${value & 0xff}, ${alpha})`;
+}
+
+/** A zone band: tinted field, dashed keep-out, label and its status. */
+function zoneTexture(zone: Zone): THREE.Texture {
+  const dpr = 2;
+  const w = Math.max(80, Math.round(zone.w));
+  const h = Math.max(80, Math.round(zone.h));
+  const canvas = document.createElement('canvas');
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+
+  const ctx = canvas.getContext('2d')!;
+  ctx.scale(dpr, dpr);
+
+  const status = zone.status === 'fault' ? '#f55248' : zone.status === 'empty' ? '#7b8f84' : zone.tint;
+
+  ctx.fillStyle = hexToRgba(zone.tint, 0.055);
+  ctx.fillRect(1, 1, w - 2, h - 2);
+
+  ctx.strokeStyle = hexToRgba(status, 0.45);
+  ctx.lineWidth = 1;
+  ctx.setLineDash([7, 5]);
+  ctx.strokeRect(0.5, 0.5, w - 1, h - 1);
+  ctx.setLineDash([]);
+
+  ctx.strokeStyle = hexToRgba(status, 0.85);
+  ctx.lineWidth = 2;
+  const tick = 18;
+  for (const [x, y, sx, sy] of [
+    [1, 1, 1, 1],
+    [w - 1, 1, -1, 1],
+    [1, h - 1, 1, -1],
+    [w - 1, h - 1, -1, -1]
+  ]) {
+    ctx.beginPath();
+    ctx.moveTo(x, y + sy * tick);
+    ctx.lineTo(x, y);
+    ctx.lineTo(x + sx * tick, y);
+    ctx.stroke();
+  }
+
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = '600 17px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = status;
+  ctx.fillText(zone.label, 14, 30);
+
+  ctx.font = '400 12px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = '#8fae9c';
+  ctx.fillText(zone.caption, 14, 48);
+
+  const verdict = zone.status === 'fault' ? 'FAULT' : zone.status === 'empty' ? 'EMPTY' : 'OK';
+  ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = hexToRgba(status, 0.8);
+  ctx.fillText(verdict, w - 14 - ctx.measureText(verdict).width, 30);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
   return texture;
 }
 
@@ -349,6 +413,7 @@ function buildFlat(scene: Scene, grid: THREE.Texture): BuiltScene {
 
   const depth = plate.kind === 'die' ? 10 : 7;
   const isDie = plate.kind === 'die';
+  const isBoard = plate.kind === 'motherboard';
 
   const board = box(
     plate.w,
@@ -380,7 +445,7 @@ function buildFlat(scene: Scene, grid: THREE.Texture): BuiltScene {
     pin1.rotation.x = Math.PI / 2;
     pin1.position.set(plate.x + 22, wy(plate.y + 22), faceZ + 1);
     group.add(pin1);
-  } else {
+  } else if (!isBoard) {
     // Bracket and edge fingers of the card itself.
     const bracket = box(16, plate.h - 46, depth + 5, steelMaterial());
     bracket.position.set(plate.x + 16, wy(plate.y + plate.h / 2), 1);
@@ -394,6 +459,36 @@ function buildFlat(scene: Scene, grid: THREE.Texture): BuiltScene {
       const gap = box(6, 17, depth + 5, bodyMaterial(0x0a3520));
       gap.position.set(x, wy(plate.y + plate.h - 10), 1.2);
       group.add(gap);
+    }
+  }
+
+  if (isBoard) {
+    // Mounting holes, so the plate reads as a board rather than a panel.
+    for (const [holeX, holeY] of [
+      [plate.x + 20, plate.y + 20],
+      [plate.x + plate.w - 20, plate.y + 20],
+      [plate.x + 20, plate.y + plate.h - 20],
+      [plate.x + plate.w - 20, plate.y + plate.h - 20]
+    ]) {
+      const hole = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, depth + 2, 20), bodyMaterial(0x060807));
+      hole.rotation.x = Math.PI / 2;
+      hole.position.set(holeX, wy(holeY), 0);
+      group.add(hole);
+
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(9.6, 1.5, 8, 22), goldMaterial());
+      ring.position.set(holeX, wy(holeY), faceZ + 0.2);
+      group.add(ring);
+    }
+
+    // Subsystem bands, painted under the sockets they contain.
+    for (const zone of scene.zones ?? []) {
+      const plane = new THREE.Mesh(
+        new THREE.PlaneGeometry(zone.w, zone.h),
+        new THREE.MeshBasicMaterial({ map: zoneTexture(zone), transparent: true, depthWrite: false })
+      );
+      plane.position.set(zone.x + zone.w / 2, wy(zone.y + zone.h / 2), faceZ + 0.55);
+      plane.renderOrder = 2;
+      group.add(plane);
     }
   }
 
@@ -429,7 +524,76 @@ function buildFlat(scene: Scene, grid: THREE.Texture): BuiltScene {
     const centerY = wy(node.y + shiftY + node.h / 2);
     const meshes: THREE.Object3D[] = [];
 
-    if (node.variant === 'component') {
+    if (node.variant === 'seated') {
+      const slotH = 20;
+      const slot = box(node.w, slotH, 9, bodyMaterial(0x0a0f0c));
+      slot.position.set(0, -node.h / 2 + slotH / 2, 1);
+
+      const contacts: THREE.Object3D[] = [];
+      for (let x = -node.w / 2 + 9; x < node.w / 2 - 6; x += 11) {
+        const contact = box(4, 2, 10, goldMaterial());
+        contact.position.set(x, -node.h / 2 + slotH - 5, 1.5);
+        contacts.push(contact);
+      }
+
+      const cardH = node.h - slotH - 2;
+      const body = box(node.w - 10, cardH, 7, pcbMaterial(node.w - 10, cardH, grid));
+      body.userData.nodeId = node.id;
+      body.position.set(0, node.h / 2 - cardH / 2, 4.5);
+      meshes.push(body);
+
+      // Edge fingers, still in the bay: the part is seated, not glued down.
+      const edge = box(node.w - 22, 8, 8, goldMaterial());
+      edge.position.set(0, -node.h / 2 + slotH + 2, 5);
+
+      nodeGroup.add(slot, ...contacts, edge, body);
+
+      for (const side of [-1, 1]) {
+        const tab = box(12, 26, 11, bodyMaterial(0x121a16));
+        tab.position.set(side * (node.w / 2 - 5), -node.h / 2 + 22, 2.5);
+        nodeGroup.add(tab);
+      }
+
+      // The two parts that ship with a heatsink get one; the rest are bare PCB.
+      if (node.designator === 'CPU1' || node.designator === 'GFX1') {
+        const spreader = box((node.w - 10) * 0.62, cardH * 0.46, 6, steelMaterial());
+        spreader.position.set(0, node.h / 2 - cardH * 0.3, 8.5);
+
+        const fan = new THREE.Mesh(
+          new THREE.TorusGeometry(Math.min(node.w, cardH) * 0.15, 3, 8, 24),
+          steelMaterial()
+        );
+        fan.position.set(0, node.h / 2 - cardH * 0.3, 12);
+        nodeGroup.add(spreader, fan);
+      }
+    } else if (node.variant === 'socket') {
+      const slot = box(node.w, 18, 9, bodyMaterial(0x0a0f0c));
+      slot.position.set(0, -node.h / 2 + 9, 1);
+
+      const bay = box(
+        node.w - 8,
+        node.h - 24,
+        5,
+        new THREE.MeshStandardMaterial({ color: 0x0d1a14, roughness: 0.95, transparent: true, opacity: 0.4 })
+      );
+      bay.position.set(0, 8, 2);
+      bay.userData.nodeId = node.id;
+
+      const outline = new THREE.LineSegments(
+        new THREE.EdgesGeometry(new THREE.BoxGeometry(node.w - 8, node.h - 24, 5)),
+        new THREE.LineBasicMaterial({ color: 0x3f6d55, transparent: true, opacity: 0.7 })
+      );
+      outline.position.copy(bay.position);
+
+      nodeGroup.add(slot, bay, outline);
+      meshes.push(bay);
+
+      for (let x = -node.w / 2 + 9; x < node.w / 2 - 6; x += 11) {
+        const contact = box(4, 2, 10, goldMaterial());
+        contact.position.set(x, -node.h / 2 + 13, 1.5);
+        nodeGroup.add(contact);
+      }
+    } else if (node.variant === 'component') {
       const body = box(
         node.w * 0.72,
         node.h * 0.72,
@@ -487,7 +651,17 @@ function buildFlat(scene: Scene, grid: THREE.Texture): BuiltScene {
     }
 
     const label = makeLabel(
-      node.variant === 'component'
+      node.variant === 'seated' || node.variant === 'socket'
+        ? [
+            { text: node.designator, size: 15, color: COLOR.goldText, weight: 600 },
+            { text: node.title, size: 22, color: node.dim ? COLOR.dim : COLOR.silk, weight: 600 },
+            { text: node.subtitle, size: 13, color: COLOR.dim },
+            ...(node.meta.length > 0
+              ? [{ text: node.meta.join(' · '), size: 12, color: COLOR.faint }]
+              : []),
+            ...(node.lines.length > 0 ? [{ text: node.lines[0], size: 12, color: COLOR.faint }] : [])
+          ]
+        : node.variant === 'component'
         ? [
             { text: node.designator, size: 16, color: COLOR.goldText, weight: 600 },
             { text: node.title, size: 26, color: COLOR.silk, weight: 600 },
@@ -510,9 +684,19 @@ function buildFlat(scene: Scene, grid: THREE.Texture): BuiltScene {
               { text: node.subtitle, size: 17, color: COLOR.dim },
               { text: node.meta.join(' · '), size: 14, color: COLOR.faint }
             ],
-      node.variant === 'block' ? 0.62 : 0.5
+      node.variant === 'seated' || node.variant === 'socket'
+        ? node.w < 240
+          ? 0.36
+          : 0.44
+        : node.variant === 'block'
+          ? 0.62
+          : 0.5
     );
-    label.position.set(0, node.h * 0.05, isDie ? 16 : 15);
+    label.position.set(
+      0,
+      node.variant === 'seated' ? -node.h / 2 + 40 : node.h * 0.05,
+      node.variant === 'seated' ? 16 : isDie ? 16 : 15
+    );
     nodeGroup.add(label);
 
     if (node.severity) {
@@ -520,7 +704,8 @@ function buildFlat(scene: Scene, grid: THREE.Texture): BuiltScene {
         new THREE.SphereGeometry(3.4, 10, 10),
         new THREE.MeshBasicMaterial({ color: SEVERITY[node.severity] })
       );
-      led.position.set(node.w / 2 - 12, node.h / 2 - 10, (isDie ? 8 : 9) / 2 + 2);
+      const ledZ = node.variant === 'seated' ? 13 : node.variant === 'socket' ? 8 : (isDie ? 8 : 9) / 2 + 2;
+      led.position.set(node.w / 2 - 12, node.h / 2 - 10, ledZ);
       nodeGroup.add(led);
     }
 
@@ -590,13 +775,15 @@ export function Scene3D({ scene, selected, onSelect, onOpen }: Props) {
 
     const vFov = THREE.MathUtils.degToRad(camera.fov);
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
-    const margin = kind === 'rack' ? 0.92 : 1.1;
+    const margin = kind === 'rack' ? 0.92 : kind === 'rig' ? 1.02 : 1.1;
     const distance = (sphere.radius / Math.sin(Math.min(vFov, hFov) / 2)) * margin;
 
     const direction =
       kind === 'rack'
         ? new THREE.Vector3(0.04, 1.05, 1.1).normalize()
-        : new THREE.Vector3(0, 0, 1);
+        : kind === 'rig'
+          ? new THREE.Vector3(0.02, 0.34, 1).normalize()
+          : new THREE.Vector3(0, 0, 1);
     const offset = direction.multiplyScalar(distance);
 
     viewAnimRef.current = {

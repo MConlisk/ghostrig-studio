@@ -23,6 +23,7 @@ import { createKestrelRig } from '../src/hw/rig.ts';
 import { createMachine } from '../src/hw/hardware.ts';
 import { boot, bootLogText } from '../src/hw/bios.ts';
 import { measureAll } from '../src/hw/workloads.ts';
+import { rigScene } from '../src/scene.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(here, '..', '..');
@@ -52,7 +53,7 @@ function runRig(variant) {
   const machine = createMachine(rig);
   const report = boot({ rig, bus: machine.bus, host: machine.host, roms: romsFor(variant) });
   const measurements = report.halted ? [] : measureAll(machine);
-  return { report, measurements };
+  return { rig, report, measurements };
 }
 
 function pad(text, width) {
@@ -70,6 +71,46 @@ console.log('BOOT (fixed rig)');
 console.log(separator);
 const fixed = runRig('fixed');
 console.log(bootLogText(fixed.report));
+console.log();
+
+console.log('BOARD');
+console.log(separator);
+
+const scene = rigScene(stock.rig, stock.report);
+const seated = scene.nodes.filter((node) => node.variant === 'seated');
+const emptyBays = scene.nodes.filter((node) => node.variant === 'socket');
+const zone = (id) => (scene.zones ?? []).find((entry) => entry.id === id);
+const socketCount = scene.nodes.filter((node) =>
+  stock.rig.sockets.some((socket) => socket.designator === node.id),
+).length;
+
+const boardChecks = [
+  ['plate', scene.plates.length === 1 && scene.plates[0].kind === 'motherboard'],
+  ['zones', (scene.zones ?? []).length === 7],
+  ['sockets', socketCount === stock.rig.sockets.length],
+  ['seated parts', seated.length === 6],
+  ['empty bay', emptyBays.length === 1 && emptyBays[0].id === 'SND1'],
+  ['zone status', zone('audio')?.status === 'empty' && zone('graphics')?.status === 'ok'],
+  [
+    'bus',
+    scene.traces.filter((trace) => trace.kind === 'bus').length === stock.rig.sockets.length + 1,
+  ],
+  ['post', scene.caption.includes('POST ok')],
+  ['leds', scene.nodes.every((node) => node.severity === undefined)],
+];
+
+let boardOk = true;
+for (const [name, pass] of boardChecks) {
+  console.log(`  ${pass ? 'PASS' : 'FAIL'}  ${name}`);
+  if (!pass) boardOk = false;
+}
+
+console.log(separator);
+console.log(
+  boardOk
+    ? 'PASS: the rig projects to one board, seven zone bands, seven sockets, six seated parts and one empty bay.'
+    : 'FAIL: the rig does not project onto the board as the phase requires.',
+);
 console.log();
 
 if (stock.report.halted || fixed.report.halted) {
@@ -113,10 +154,10 @@ if (stock.report.halted || fixed.report.halted) {
   });
 
   console.log(separator);
+  process.exitCode = ok && boardOk ? 0 : 1;
   console.log(
-    ok
-      ? 'PASS: both builds boot, the stock builds miss their targets and the fixed builds meet them.'
-      : 'FAIL: the drivers do not reproduce the documented behaviour.',
+    ok && boardOk
+      ? 'PASS: both builds boot, the stock builds miss their targets, the fixed builds meet them, and the board projects cleanly.'
+      : 'FAIL: the machine does not reproduce the documented behaviour.',
   );
-  process.exitCode = ok ? 0 : 1;
 }

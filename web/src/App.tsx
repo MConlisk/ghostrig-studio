@@ -7,12 +7,18 @@ import {
   SIGNAL_LABELS,
   cardScene,
   dieScene,
-  rackScene
+  rackScene,
+  rigScene
 } from './scene';
 import { AtlasTree } from './components/AtlasTree';
+import { BootScreen } from './components/BootScreen';
 import { CodePane } from './components/CodePane';
 import { Inspector, type Mode } from './components/Inspector';
 import { Scene3D } from './components/Scene3D';
+import { boot } from './hw/bios';
+import { createMachine } from './hw/hardware';
+import { createKestrelRig } from './hw/rig';
+import { stockRoms } from './hw/roms';
 
 function errorMessage(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
@@ -28,7 +34,14 @@ export default function App() {
   const [atlas, setAtlas] = useState<Atlas | null>(null);
   const [card, setCard] = useState<Board | null>(null);
   const [netlist, setNetlist] = useState<Netlist | null>(null);
-  const [mode, setMode] = useState<Mode>('rack');
+  const [mode, setMode] = useState<Mode>('rig');
+  // The machine boots from the committed option ROMs, before the IDE asks the
+  // server for anything. This is the same code path the headless harness runs.
+  const [{ machine, post }] = useState(() => {
+    const created = createMachine(createKestrelRig());
+    const report = boot({ rig: created.rig, bus: created.bus, host: created.host, roms: stockRoms() });
+    return { machine: created, post: report };
+  });
   const [selected, setSelected] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
   const [doc, setDoc] = useState<SourceDoc | null>(null);
@@ -43,6 +56,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    // The machine view needs nothing from the API; the code atlas loads when
+    // the user actually asks for the IDE.
+    if (mode === 'rig' || atlas) return;
+
     let cancelled = false;
     api
       .atlas()
@@ -56,7 +73,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [mode, atlas]);
 
   useEffect(() => {
     if (!request) return;
@@ -128,6 +145,13 @@ export default function App() {
     setSelected(null);
   }, []);
 
+  const goRig = useCallback(() => {
+    setMode('rig');
+    setCard(null);
+    setNetlist(null);
+    setSelected(null);
+  }, []);
+
   const goCard = useCallback(() => {
     setMode('card');
     setNetlist(null);
@@ -138,6 +162,7 @@ export default function App() {
     (id: string | null) => {
       setSelected(id);
       if (!id) return;
+      if (mode === 'rig') return;
 
       if (mode === 'die' && netlist) {
         const block = netlist.nodes.find((node) => node.id === id);
@@ -155,6 +180,8 @@ export default function App() {
 
   const open = useCallback(
     (id: string) => {
+      if (mode === 'rig') return;
+
       if (mode === 'card' && card) {
         const pin = card.pins.find((entry) => entry.id === id);
         if (pin) void openMember(pin.name);
@@ -223,11 +250,12 @@ export default function App() {
   }, [mode, goCard, goRack]);
 
   const scene = useMemo(() => {
+    if (mode === 'rig') return rigScene(machine.rig, post);
     if (mode === 'card' && card) return cardScene(card);
     if (mode === 'die' && netlist) return dieScene(netlist);
     if (atlas) return rackScene(atlas);
     return EMPTY_SCENE;
-  }, [mode, card, netlist, atlas]);
+  }, [mode, card, netlist, atlas, machine, post]);
 
   const motherboards = useMemo(() => {
     if (!atlas) return 0;
@@ -246,6 +274,10 @@ export default function App() {
         </div>
 
         <nav className="crumbs">
+          <button type="button" className={`crumb${mode === 'rig' ? ' is-active' : ''}`} onClick={goRig}>
+            machine
+          </button>
+          <span className="crumb-sep">/</span>
           <button type="button" className={`crumb${mode === 'rack' ? ' is-active' : ''}`} onClick={goRack}>
             rack
           </button>
@@ -285,8 +317,10 @@ export default function App() {
         </div>
       )}
 
-      <div className="workspace">
-        {atlas ? (
+      <div className={`workspace${mode === 'rig' ? ' is-rig' : ''}`}>
+        {mode === 'rig' ? (
+          <BootScreen report={post} selected={selected} />
+        ) : atlas ? (
           <AtlasTree
             atlas={atlas}
             card={card}
@@ -313,6 +347,8 @@ export default function App() {
         <aside className="side">
           <Inspector
             mode={mode}
+            rig={machine.rig}
+            boot={post}
             atlas={atlas}
             card={card}
             netlist={netlist}
@@ -321,7 +357,7 @@ export default function App() {
             onOpenMember={(member) => void openMember(member)}
             onOpenFault={openFault}
           />
-          <CodePane doc={doc} />
+          {mode !== 'rig' && <CodePane doc={doc} />}
         </aside>
       </div>
 
@@ -343,26 +379,42 @@ export default function App() {
       )}
 
       <footer className="statusbar">
-        <div className="legend">
-          {Object.entries(SIGNAL_LABELS).map(([signal, label]) => (
-            <span className="legend-item" key={signal}>
-              <span className="legend-swatch" style={{ background: SIGNAL_COLORS[signal as keyof typeof SIGNAL_COLORS] }} />
-              {label}
-            </span>
-          ))}
-        </div>
-        <div className="status-metrics">
-          {atlas && (
-            <>
-              <span>{motherboards} motherboards</span>
-              <span>{atlas.types.length} cards</span>
-              <span className={atlas.faults.some((f) => f.severity === 'error') ? 'status-error' : ''}>
-                {atlas.faults.length} faults
+        {mode !== 'rig' && (
+          <div className="legend">
+            {Object.entries(SIGNAL_LABELS).map(([signal, label]) => (
+              <span className="legend-item" key={signal}>
+                <span className="legend-swatch" style={{ background: SIGNAL_COLORS[signal as keyof typeof SIGNAL_COLORS] }} />
+                {label}
               </span>
-              <span>{atlas.loadMilliseconds.toFixed(0)} ms load</span>
+            ))}
+          </div>
+        )}
+        <div className="status-metrics">
+          {mode === 'rig' ? (
+            <>
+              <span>{machine.rig.board}</span>
+              <span>{(machine.rig.clockHz / 1_000_000).toFixed(0)} MHz</span>
+              <span>{machine.rig.sockets.length} sockets</span>
+              <span>{machine.rig.sockets.filter((socket) => socket.part).length} parts</span>
+              <span className={post.halted ? 'status-error' : ''}>
+                POST {post.halted ? 'halted' : 'ok'}
+              </span>
             </>
+          ) : (
+            atlas && (
+              <>
+                <span>{motherboards} motherboards</span>
+                <span>{atlas.types.length} cards</span>
+                <span className={atlas.faults.some((f) => f.severity === 'error') ? 'status-error' : ''}>
+                  {atlas.faults.length} faults
+                </span>
+                <span>{atlas.loadMilliseconds.toFixed(0)} ms load</span>
+              </>
+            )
           )}
-          <span className="status-note">static estimates · Roslyn CFG</span>
+          <span className="status-note">
+            {mode === 'rig' ? 'simulated bus · deterministic' : 'static estimates · Roslyn CFG'}
+          </span>
         </div>
       </footer>
     </div>

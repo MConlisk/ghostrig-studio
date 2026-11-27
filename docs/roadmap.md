@@ -19,7 +19,7 @@ Status here is evidence-based: an item is **checked** only when something was ru
 
 | Phase | What it is | Status | Detail |
 | --- | --- | --- | --- |
-| 1 | The machine: driver language, rig, BIOS, boot | In progress — 1.1–1.4 checked | [`roadmaps/phase1-hardware.md`](roadmaps/phase1-hardware.md) |
+| 1 | The machine: driver language, rig, BIOS, boot | In progress — 1.1–1.4, 1.6–1.7 checked; 1.5 waits on phase 2 | [`roadmaps/phase1-hardware.md`](roadmaps/phase1-hardware.md) |
 | 2 | The OS: kernel, startup, shell, terminal, IDE | Not started | — |
 | 3 | The libraries every app and page will use | Not started | — |
 | 4 | The applications | Not started | — |
@@ -42,7 +42,7 @@ The previous plan started from the story and worked outward — write the docs, 
 
 **Goal:** a rig you can power on. The drivers compile, the BIOS enumerates what is seated, POST loads each part's option ROM, boot hands off, and the three documented symptoms fall out of the command model rather than being asserted.
 
-**Done test:** `npm run boot` in `web/` exits 0 — both builds boot, each stock driver misses its target, each fixed driver meets it — and the numbers reproduce the story's readouts.
+**Done test:** `npm run boot` in `web/` exits 0 — both builds boot, each stock driver misses its target, each fixed driver meets it, the rig projects onto the board — and `npm run swap` exits 0, proving a hot-swap keeps `@Persist` state.
 
 ### What is checked
 
@@ -54,6 +54,9 @@ The previous plan started from the story and worked outward — write the docs, 
 - [x] `tsc --noEmit` and `vite build` pass with the new modules.
 - [x] The BIOS POST enumerates sockets and parts, runs a bus link test, and loads `/sys/drivers/<class>/<module>.drv` per part.
 - [x] A part with no driver is reported as inert; an empty socket is reported as empty; a driver that fails to compile halts POST.
+- [x] A hot-swap carries `@Persist` state (`npm run swap`): 11 cached sectors survive a module replacement with 0 device fetches, and stripping `@Persist` from the same build loses them.
+- [x] The rig projects onto the board: one motherboard, seven subsystem zones, seven sockets, six seated parts, one visibly empty bay, a bus stub from every socket.
+- [x] The POST log is the boot screen's content, in the BIOS's order.
 
 ### The numbers, from the boot harness
 
@@ -72,8 +75,8 @@ The model is **calibrated to the story's readouts**, not measured from silicon: 
 - [x] **1.3 Devices** — capability pins, command costs, deterministic sector contents, telemetry the profiler can read.
 - [x] **1.4 BIOS** — POST, bus link test, option ROM loading, rejection of a part whose driver will not compile.
 - [ ] **1.5 Boot sequence** — BIOS prints the hand-off; there is no kernel to hand off to yet, so the sequence stops there.
-- [ ] **1.6 Hot-swap** — `ModuleHost.install` carries `@Persist` state across a replacement; no run has swapped a module yet, so the carry-over is **written, not checked**.
-- [ ] **1.7 The board in 3D** — project the rig onto the existing scene grammar (rig → plate, subsystem → zone, socket → slot, part → card, capability → pin), and draw the POST log on the boot screen. **Not started.** This is the visual half of the phase.
+- [x] **1.6 Hot-swap** — `ModuleHost.install` carries `@Persist` state across a replacement; `npm run swap` proves it and runs a control without `@Persist` that must start cold.
+- [x] **1.7 The board in 3D** — `rigScene` projects the rig onto the scene grammar (rig → plate, subsystem → zone, socket → bay, part → card, capability → pin) and the POST log is drawn on the boot screen. The boot harness asserts the projection on every run.
 - [ ] **1.8 The authoring loop** — edit a driver, recompile, hot-swap, re-measure, without reloading. **Not started**; it belongs with the IDE in phase 2, but the runtime already supports it.
 
 ### Out of scope for phase 1
