@@ -23,3 +23,7 @@ Thumbs.db
 
 # Local screenshots and inspection artefacts
 artifacts/
+
+# Generated IDE bundle (built by `npm run build` in web/)
+src/GhostRig.Server/wwwroot/
+!src/GhostRig.Server/wwwroot/.gitkeep
