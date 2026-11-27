@@ -20,7 +20,7 @@ Status here is evidence-based: an item is **checked** only when something was ru
 | Phase | What it is | Status | Detail |
 | --- | --- | --- | --- |
 | 1 | The machine: driver language, rig, BIOS, boot | In progress — 1.1–1.4, 1.6–1.7 checked; 1.5 waits on phase 2 | [`roadmaps/phase1-hardware.md`](roadmaps/phase1-hardware.md) |
-| 2 | The OS: kernel, startup, shell, terminal, IDE | Not started | — |
+| 2 | The OS: kernel, startup, shell, terminal, IDE | Not started | [`roadmaps/phase2-os.md`](roadmaps/phase2-os.md) |
 | 3 | The libraries every app and page will use | Not started | — |
 | 4 | The applications | Not started | — |
 | 5 | The pages and the in-world net | Not started | — |
@@ -95,6 +95,8 @@ The kernel, the shell, apps, pages and any story. A phase 1 machine boots to a h
 - [ ] 2.6 Debugging: breakpoints as probe pads, stack frames as lit traces (later in the phase).
 
 **Done test:** boot to a shell prompt in the browser, `cat` a file, run a driver, edit it in the IDE, hot-swap it, and watch the profiler number change without a reload.
+
+**Roadmap:** [`roadmaps/phase2-os.md`](roadmaps/phase2-os.md) — written, and open for discussion before any of it is built. It records what phase 1 leaves in place, the rule that every syscall touching a device goes through that part's driver, the sub-phases with their acceptance tests, and the seven decisions that change the shape of the code.
 
 ## Phase 3 — the libraries
 
