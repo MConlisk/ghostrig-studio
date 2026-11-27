@@ -200,26 +200,30 @@ function zoneTexture(zone: Zone): THREE.Texture {
   // large, and a 17-unit title would be a hairline once the board is framed.
   // Label, caption and verdict share one line in the band's top strip, because
   // a second line would sit behind the cards standing in the band below it.
-  // The band names itself where its own callouts are not. The near edge is
-  // clear on the lower row; on the upper row the near edge is exactly where the
-  // lower row's callouts float, so those headings go along their far edge.
-  const headingAtTop = zone.y < 420;
-  ctx.fillStyle = 'rgba(3, 9, 6, 0.52)';
-  ctx.fillRect(1, headingAtTop ? 1 : h - 52, w - 2, headingAtTop ? 46 : 47);
+  // The lower row names itself along its near edge, where its own callouts are
+  // not. The upper row cannot: its near edge is where the lower row's callouts
+  // float, and its far edge is inside the shadow the cooler and the card throw
+  // across the board at bench angles. That row's headings billboard instead —
+  // see zonePlate.
+  const headingInBand = zone.y >= 420;
+  if (headingInBand) {
+    ctx.fillStyle = 'rgba(3, 9, 6, 0.52)';
+    ctx.fillRect(1, h - 52, w - 2, 47);
 
-  const baseline = headingAtTop ? 38 : h - 16;
-  ctx.textBaseline = 'alphabetic';
-  ctx.font = '600 36px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillStyle = status;
-  ctx.fillText(zone.label, 18, baseline);
+    const baseline = h - 16;
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = '600 36px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = status;
+    ctx.fillText(zone.label, 18, baseline);
 
-  // Name and verdict travel together: split to opposite ends of the band, the
-  // verdict was the only piece of the heading left visible behind a card.
-  const labelW = ctx.measureText(zone.label).width;
-  const verdict = zone.status === 'fault' ? 'FAULT' : zone.status === 'empty' ? 'EMPTY' : 'OK';
-  ctx.font = '600 19px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillStyle = hexToRgba(status, 0.8);
-  ctx.fillText(verdict, 18 + labelW + 14, baseline);
+    // Name and verdict travel together: split to opposite ends of the band, the
+    // verdict was the only piece of the heading left visible behind a card.
+    const labelW = ctx.measureText(zone.label).width;
+    const verdict = zone.status === 'fault' ? 'FAULT' : zone.status === 'empty' ? 'EMPTY' : 'OK';
+    ctx.font = '600 19px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillStyle = hexToRgba(status, 0.8);
+    ctx.fillText(verdict, 18 + labelW + 14, baseline);
+  }
 
   // The caption is left off on purpose: the socket callouts already say what
   // the band holds, and a third line of text in the gutter is what collides
@@ -229,6 +233,60 @@ function zoneTexture(zone: Zone): THREE.Texture {
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
   return texture;
+}
+
+/**
+ * A band heading for the upper row, mounted as a plate rather than painted on
+ * the board.
+ *
+ * The upper row's far edge is inside the shadow the cooler and the graphics card
+ * throw at bench angles: a 153-unit cooler standing in a band hides everything
+ * up to ~170 units of board behind it, which is the whole top margin. So this
+ * row's headings billboard — same as the socket callouts, and for the same
+ * reason. The lower row keeps its painted headings.
+ */
+function zonePlate(zone: Zone): THREE.Sprite {
+  const w = 460;
+  const h = 132;
+  const dpr = 2;
+  const canvas = document.createElement('canvas');
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+
+  const ctx = canvas.getContext('2d')!;
+  ctx.scale(dpr, dpr);
+
+  const status = zone.status === 'fault' ? '#f55248' : zone.status === 'empty' ? '#7b8f84' : zone.tint;
+
+  ctx.fillStyle = 'rgba(3, 9, 6, 0.8)';
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = hexToRgba(status, 0.85);
+  ctx.fillRect(0, 0, 5, h);
+  ctx.strokeStyle = hexToRgba(status, 0.35);
+  ctx.lineWidth = 1;
+  ctx.strokeRect(0.5, 0.5, w - 1, h - 1);
+
+  ctx.textBaseline = 'alphabetic';
+  ctx.font = '600 68px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = status;
+  ctx.fillText(zone.label, 26, 92);
+
+  const labelW = ctx.measureText(zone.label).width;
+  const verdict = zone.status === 'fault' ? 'FAULT' : zone.status === 'empty' ? 'EMPTY' : 'OK';
+  ctx.font = '600 34px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = hexToRgba(status, 0.85);
+  ctx.fillText(verdict, 26 + labelW + 22, 90);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  const sprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false, depthTest: false })
+  );
+  sprite.renderOrder = 11;
+  const scale = 44 / h;
+  sprite.scale.set(w * scale, h * scale, 1);
+  return sprite;
 }
 
 function pcbMaterial(w: number, h: number, base: THREE.Texture): THREE.MeshStandardMaterial {
@@ -963,7 +1021,8 @@ function buildRig(scene: Scene, grid: THREE.Texture): BuiltScene {
   group.add(board);
 
   // A small corner marking, where a board this old would have had its revision
-  // stamped: the machine's identity, kept out of the callouts' way.
+  // stamped. It lives in the bottom margin, because the top margin is where the
+  // upper row's band headings are printed.
   const corner = makeSilk(
     [
       { text: plate.designator, size: 20, color: COLOR.goldText, weight: 700 },
@@ -974,7 +1033,11 @@ function buildRig(scene: Scene, grid: THREE.Texture): BuiltScene {
   const cornerW = (corner.geometry as THREE.PlaneGeometry).parameters.width;
   const cornerH = (corner.geometry as THREE.PlaneGeometry).parameters.height;
   corner.rotation.x = -Math.PI / 2;
-  corner.position.set(plate.x + 28 + cornerW / 2, 0.6, plate.y + 12 + cornerH / 2);
+  corner.position.set(
+    plate.x + plate.w - 70 - cornerW / 2,
+    0.6,
+    plate.y + plate.h - 14 - cornerH / 2
+  );
   group.add(corner);
 
   const boardEdge = new THREE.LineSegments(
@@ -1027,6 +1090,12 @@ function buildRig(scene: Scene, grid: THREE.Texture): BuiltScene {
     plane.position.set(zone.x + zone.w / 2, 0.55, zone.y + zone.h / 2);
     plane.renderOrder = 2;
     group.add(plane);
+
+    if (zone.y < 420) {
+      const plate = zonePlate(zone);
+      plate.position.set(zone.x + 10 + plate.scale.x / 2, 30, zone.y + 34);
+      group.add(plate);
+    }
   }
 
 
