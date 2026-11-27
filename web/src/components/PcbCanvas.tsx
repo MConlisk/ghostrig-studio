@@ -364,8 +364,9 @@ export function PcbCanvas({ scene, selected, onSelect, onOpen }: Props) {
     const b = nodeBounds(scene);
     const w = sizeRef.current.w || canvas.clientWidth || 1200;
     const h = sizeRef.current.h || canvas.clientHeight || 800;
-    // Never fit to a zero-sized stage: the first frame can precede layout.
-    const k = Math.max(0.2, Math.min(w / b.w, h / b.h, 1.15));
+    // Never fit to a zero-sized stage, and never shrink past the point where
+    // silkscreen text stops being readable — panning beats illegible type.
+    const k = Math.max(0.55, Math.min(w / b.w, h / b.h, 1.15));
     setView({ x: (w - b.w * k) / 2 - b.x * k, y: (h - b.h * k) / 2 - b.y * k, k });
   }, [scene]);
 

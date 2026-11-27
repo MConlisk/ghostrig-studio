@@ -20,3 +20,6 @@ Thumbs.db
 # Logs and local workspace state
 *.log
 .ghostrig/
+
+# Local screenshots and inspection artefacts
+artifacts/

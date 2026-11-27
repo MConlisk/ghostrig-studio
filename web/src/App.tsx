@@ -98,7 +98,7 @@ export default function App() {
         const result = await api.netlist(board.id, member);
         setNetlist(result);
         setMode('netlist');
-        setSelected(null);
+        setSelected(result.nodes.find((node) => node.isEntry)?.id ?? result.nodes[0]?.id ?? null);
         showSource(result.file, result.line);
       } catch (err) {
         setError(errorMessage(err));
