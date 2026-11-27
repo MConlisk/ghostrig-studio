@@ -105,6 +105,21 @@ See [§4](#4-the-v1-slice) for the beat sheet.
 
 The reasoning behind the earlier recommendation — that determinism makes replay cheaper than snapshots — is still true as an engineering observation, but it is not ours to make: the step meter, the per-event budget table (§8.5) and the rollback guarantee are observable, documented behaviour, and a player reading `Compiler.Disassemble` sees instruction costs. **The contract is fixed. Only the implementation order is open** (§8).
 
+### 3.7 The language boundary
+
+**Settled 27 November 2026, and this is the rule the implementation answers to.** The host machine and everything that keeps the player's frame rate is C#. The in-game languages are deliberately narrow, and each owns exactly one layer.
+
+| Layer | Language | Why it is there |
+| --- | --- | --- |
+| Rig, devices, bus, BIOS, kernel, syscalls, terminal, shell, module loader, profiler, libraries | **C#** | It is the engine. It has to run at the player's frame rate no matter how badly the in-game rig is performing, so it cannot share a thread or a runtime with the renderer's workload. |
+| In-game applications (their logic) | **CScript** | The player reads and fixes this. It is metered, deterministic, synchronous, and has no clock, sleep or I/O. |
+| In-game front end (UI, video playback) | **Cforms** (`.cform`) | The presentation half of an in-game app, kept out of the logic so a layout change is not a rebuild of the logic. |
+| Drivers | **CScript**, mostly declarations | A driver declares the part's entry points and capabilities, and carries the few library-level functions whose inefficiency the player is meant to find and rewrite. |
+
+The consequence that matters for scheduling work: **the machine is not a browser program.** Phase 2 cannot have a C# kernel sitting on a TypeScript simulator; the machine has to be hosted where C# is, and the web app becomes a client that renders state and sends commands. That move is roadmap item 1.9, and it comes before the kernel.
+
+Two things this rule deliberately does *not* settle: whether the in-game compiler keeps its own grammar (`module Name;`, `@Driver`, `CSC####`) or becomes a C# subset fronted by Roslyn; and whether the C# machine runs in the ASP.NET host or compiled to WASM in a worker. Both are in §8.
+
 ## 4. The v1 slice
 
 Act I, played in Bare-Metal. One zone, one shop, one intrusion.
@@ -174,6 +189,8 @@ Everything else stands. In particular: the ban on artificial timers in drivers, 
 - **Document 6.** Doc 7 is titled "Document 7 of 7" yet is itself the CScript language reference. Is it the document previously called 6, or is a separate, shorter reference still outstanding?
 - **Does the M2/M2b implementation exist?** Doc 7 §13 states the language, compiler, VM and standard library are implemented, and points at `src/Ghostrig.CScript/Stdlib/Std.*.csd` and a root `ROADMAP.md`. Neither is in this repository, which has `src/GhostRig.Analysis`, `src/GhostRig.Cli`, `src/GhostRig.Server` and `web`. If that implementation lives elsewhere, the slice should be built against it rather than against Roslyn.
 - **Implementation order for the VM.** The bytecode contract is fixed; is a tree-walking interpreter acceptable as an interim runner *provided* it reproduces per-instruction step counts and instruction-boundary hot-swap, or should the bytecode path be built first?
+- **In-game compiler front end.** Does CScript keep its own grammar and `CSC####` diagnostics (today's TypeScript lexer and parser), or does it become a C# subset so the Roslyn front end already in this repository can produce the diagnostics? The step meter, instruction-boundary hot-swap and `@Persist` snapshots are the mechanics either way, and Roslyn provides none of them — so the VM is ours regardless. What is open is only who parses.
+- **Where the C# machine runs.** In the ASP.NET host with the browser as a client (headless `dotnet run` gates, one authoritative machine), or compiled to WASM in a Web Worker so the game is client-only. Both keep the renderer's thread free; they differ in deployment and in how much of the existing host is reused.
 - **Pause lock during a live trace.** Proposed, not story-confirmed. Act IV's trace clock suggests it; nothing else does.
 - **Chassis topology.** The story's bay is power-down, slot-in, reboot — so a backplane with modules rather than one flat PCB. Confirm before the socket map is drawn.
 - **Two Vances.** Recorded as intentional ("no relation"). Flagging only because readers will assume otherwise.

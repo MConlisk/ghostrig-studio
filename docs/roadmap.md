@@ -38,6 +38,14 @@ The previous plan started from the story and worked outward — write the docs, 
 4. **Apps before pages**, because the pages are read *with* an app.
 5. **Story last**, because dialogue about a NIC that batches its ring is only convincing once the NIC batches its ring.
 
+## What is written in what
+
+The engine and the in-game languages are deliberately split. Everything that has to run at the player's frame rate — the rig, its devices, the BIOS, the kernel and the OS, the terminal, the libraries, the profiler — is **C#**, so a sluggish in-game machine cannot cost the player frames. The in-game languages are narrow: **CScript** for the logic of in-game applications, **Cforms** (`.cform`) for their front ends, and **CScript drivers** that are mostly declarations plus the few library-level functions whose inefficiency the player is meant to fix.
+
+The web app is a client: it renders the machine's state and sends commands. It is not the machine.
+
+**This is not yet true of the code.** Phase 1 built the rig, the devices, the BIOS and the CScript runtime in TypeScript inside the browser (`web/src/hw`, `web/src/cscript`), because that was the fastest way to prove the machine. The C# in `src/` is the earlier product: a Roslyn analysis of arbitrary C# solutions. Item 1.9 below is the move that makes the code match the rule, and phase 2 does not start until it is done.
+
 ## Phase 1 — the machine (in progress)
 
 **Goal:** a rig you can power on. The drivers compile, the BIOS enumerates what is seated, POST loads each part's option ROM, boot hands off, and the three documented symptoms fall out of the command model rather than being asserted.
@@ -78,6 +86,7 @@ The model is **calibrated to the story's readouts**, not measured from silicon: 
 - [x] **1.6 Hot-swap** — `ModuleHost.install` carries `@Persist` state across a replacement; `npm run swap` proves it and runs a control without `@Persist` that must start cold.
 - [x] **1.7 The board in 3D** — `rigScene` projects the rig onto the scene grammar (rig → plate, subsystem → zone, socket → bay, part → card, capability → pin) and the POST log is drawn on the boot screen. The boot harness asserts the projection on every run, and the board has been read on screen: the frame fits the board, each bay carries its designator, part and driver state, and the empty audio bay reads `SND1 EMPTY`. The machine is drawn as a salvage bench rather than a flat board: the plate lies on a steel tray, the parts stand up out of their sockets, and the camera is a three-quarter view framed on the machine's own points.
 - [ ] **1.8 The authoring loop** — edit a driver, recompile, hot-swap, re-measure, without reloading. **Not started**; it belongs with the IDE in phase 2, but the runtime already supports it.
+- [ ] **1.9 The machine moves to C#** — port the rig, devices, bus, BIOS and CScript runtime out of `web/src` into C# projects, have the ASP.NET host own the machine, and reduce the web app to a client that renders state. Required before phase 2: a C# kernel cannot sit on a TypeScript simulator. **Not started.**
 
 ### Out of scope for phase 1
 

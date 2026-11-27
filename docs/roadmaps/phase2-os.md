@@ -4,6 +4,8 @@
 
 **Goal:** GHOSTRIG. A kernel that owns the clock and the module loader, a startup path that reaches a prompt, a shell and terminal that read the volume through the seated storage part, and the CScript IDE — with the hardware load-bearing. Every system call that touches a device goes through that device's driver, and a driver that is wrong is wrong *in the OS*, not in a mock the OS keeps beside it.
 
+**Language:** the kernel and everything it runs — scheduler, syscalls, terminal, shell, module loader, libraries — is **C#**. CScript is the in-game language, not the OS's language, and Cforms is the in-game front end. The boundary is recorded in `spec-reconciled.md` §3.7.
+
 **Why this phase exists:** phase 1 ends at `HANDOFF /boot/kernel — not installed`. The machine proves its parts answer and its drivers compile, and then stops. Every symptom in the story is an *experience* of the machine running — a desktop at 24 FPS, a scan that is too slow to beat the firewall, a crack that takes four hours. None of those can be heard until something is running on the rig to hear them through. That something is this phase.
 
 ---
@@ -23,6 +25,8 @@ Not a blank page. The pieces below exist and are the floor this phase stands on.
 | UI | `web/src/App.tsx` | One page, modes `rig` / `rack` / `card` / `die`; `BootScreen` renders the POST log; `CodePane` is read-only Monaco. |
 
 What does **not** exist: a kernel, a filesystem, a clock the system owns, a terminal, an editable editor, and any notion of a running program beyond one budgeted entry-point call.
+
+**And every row in that table is TypeScript inside the browser today.** That is the caveat which sets the order of work: a C# kernel cannot sit on a TypeScript simulator, and an OS that shares the renderer's thread is exactly what the frame-rate rule forbids. **1.9, the move of the machine to C#, is a prerequisite for 2.1** — not a parallel track and not a later cleanup. The port is roughly 1,100 lines of rig/devices/BIOS plus 2,000 lines of CScript runtime, all of it already free of DOM and three.js dependencies, and the C# solution builds clean on the installed SDK (9.0.321).
 
 ---
 
@@ -120,12 +124,11 @@ Human checks, which are the ones that matter:
 
 ---
 
-## Decisions needed before building
+## Decisions and settled calls
 
-These change the shape of the code, so they are worth settling first. My recommendation is in each.
+Each of these changes the shape of the code. Where you have already ruled, it is recorded as settled; the rest carry my recommendation and need your call before 2.1.
 
-1. **Is the kernel CScript or TypeScript?**
-   *Recommend CScript.* The kernel is the thing that proves the machine is real: if the OS is a TypeScript class reaching into `HardwareBus`, then the drivers are decoration. The cost is that the kernel needs its syscall surface as a host object and a boot path before it does anything interesting.
+1. **Settled: the kernel is C#, not CScript.** The scripting language exists for in-game application logic; putting the kernel in it would make the machine's own performance depend on the interpreted path, which is the opposite of the frame-rate rule. What is still open is *where* the C# machine runs — in the ASP.NET host with the browser as a client, or compiled to WASM in a Web Worker — and that is settled with 1.9, not here.
 2. **What is a filesystem, given `StorageDevice` is a cycle model?**
    `byteAt()` today synthesises bytes; there is no block store. *Recommend a real in-memory block device of the 4 GiB volume's first N sectors, with a tiny read-only filesystem image built at boot* (superblock, inode table, data blocks), so a read is genuinely sectors through the driver and the fetch counts are real. Costs a day; makes every later number honest.
 3. **What is the tick?**
