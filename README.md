@@ -2,7 +2,7 @@
 
 A C# IDE that draws code the way hardware is drawn. A **namespace is a motherboard**, each **class is a PCI card** in a slot, each **method is an IC** on that card, and **fields, properties, events and constants are the discrete components** around them. Calls and references are copper traces; dead code is a dead trace; a method body is the die inside its chip.
 
-The front end is **Roslyn**: real solutions, real compilations, real control-flow graphs. The hardware metaphor is how the compiler's facts become legible — not a toy language and not a synthetic graph.
+The whole system is a **3D explorer**: motherboards lie flat in a rack, cards stand up in their slots, ICs and discrete parts are extruded from the board, and you orbit, zoom, click and descend through the machine. The front end is **Roslyn**: real solutions, real compilations, real control-flow graphs. The hardware metaphor is how the compiler's facts become legible — not a toy language and not a synthetic graph.
 
 | C# | Board |
 | --- | --- |
@@ -18,20 +18,21 @@ The front end is **Roslyn**: real solutions, real compilations, real control-flo
 
 ## The three views
 
-**Rack** — every namespace is a motherboard with PCI slots; every class is a card in one of them. Boards sit side by side in the rack, cards show their part count, bus links and fault LED:
+**Rack** — every namespace is a motherboard lying in the rack with PCI slots; every class is a card standing in one of them. Cards show their part count, bus links and fault LED, and the board silk carries the namespace:
 
 ![Rack view](docs/images/rack.png)
 
-**Card** — one class population. Methods are DIP packages with legs, pins and designators; state members are discrete parts with reference designators (`R1`, `C1`, `M1`, `J1`, …). Internal references route as copper from IC pad to part lead:
+**Card** — one class population, pulled from the slot. Methods are DIP packages with gold legs and designators; state members are discrete parts with reference designators (`R1`, `C1`, `M1`, `J1`, …). Internal references run as copper tubes from IC pad to part lead:
 
 ![Card view](docs/images/card.png)
 
-**Die** — a method's Roslyn control-flow graph inside its package: basic blocks as functional units, `true`/`false`/`exit` traces, branch predicates, operations and a static step estimate:
+**Die** — a method's Roslyn control-flow graph inside its ceramic package: basic blocks as raised functional units, `true`/`false`/`exit` traces, branch predicates, operations and a static step estimate:
 
 ![Die view](docs/images/die.png)
 
-## What it does today (v0.2)
+## What it does today (v0.3)
 
+- **A navigable 3D machine** — a three.js scene with an orbit camera: drag to orbit, scroll to zoom, right-drag to pan, click to select and highlight, double-click to descend, signal pulses travelling the selected net. Boards cast shadows onto a floor grid, cards stand perpendicular to their motherboards, ICs and dies extrude out of their faces.
 - **Opens real C# workspaces** — `.sln`, `.slnx`, `.csproj` or a directory. MSBuild resolves project and package references exactly as `dotnet build` would.
 - **Four-level board model** — namespace → motherboard, type → card, method → IC, state member → component. The tree and the canvas use the same grammar.
 - **Component symbols from the CLR type** — `int` is a resistor, `float` a capacitor, `bool` an LED, `string` flash, arrays a resistor network, `Task` a crystal, object references a socket, events a header, `const` a test point. Deterministic, documented in [docs/csharp-to-pcb.md](docs/csharp-to-pcb.md).
@@ -95,13 +96,14 @@ info    GHOST1002  NetCardDevice.cs:53  Open pin: parameter 'slot' of 'DescribeT
 | `src/GhostRig.Analysis` | Roslyn front-end: workspace loading, type scanning, integrity rules, card + die construction, build runner. |
 | `src/GhostRig.Server` | ASP.NET Core minimal API and static host for the IDE. |
 | `src/GhostRig.Cli` | `ghostrig` command: atlas / board / netlist / diagnostics / build. |
-| `web` | React + TypeScript IDE: rack/card/die canvas renderer, tree, inspector, Monaco source pane. |
+| `web` | React + TypeScript IDE: three.js 3D renderer (`Scene3D`), scene grammar (`scene.ts`), tree, inspector, Monaco source pane. |
 | `samples/GhostRig.Sample.NetCard` | The Act I netcard puzzle as real C#. |
 | `docs` | Architecture, the C#-to-PCB mapping, and the roadmap. |
 
 ## Design notes
 
 - Every visual fact comes from the compiler. If a trace is drawn, Roslyn reported that reference.
+- `scene.ts` is pure geometry grammar — plates, nodes, routed traces in board coordinates. `Scene3D.tsx` extrudes it: motherboard slabs on the XZ plane, cards standing on Y, dies and ICs raised on Z. The same scene data drives hit-testing, so what you click is what you see.
 - Analysis runs once per workspace and is cached server-side; every view is a projection of the same immutable `SolutionAnalysis`.
 - The metaphor is load-bearing: dead members, coupling and branch cost become visible without reading every line.
 - Cross-motherboard dependencies are counted on the card (`bus links`) rather than drawn as traces that would have to leave their board.
@@ -110,7 +112,7 @@ See [docs/architecture.md](docs/architecture.md) for the pipeline and [docs/csha
 
 ## Roadmap
 
-v0.2 is a read-only semantic explorer. The path to a full C# IDE — editable buffers with live diagnostics, a DAP debugger where breakpoints are probe pads and stack frames are lit traces, real metering via instrumented IL, and the CScript bridge — is in [docs/roadmap.md](docs/roadmap.md).
+v0.3 is a read-only semantic explorer. The path to a full C# IDE — editable buffers with live diagnostics, a DAP debugger where breakpoints are probe pads and stack frames are lit traces, real metering via instrumented IL, and the CScript bridge — is in [docs/roadmap.md](docs/roadmap.md).
 
 ## License
 

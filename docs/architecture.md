@@ -54,8 +54,8 @@ Minimal API, JSON configured camelCase with string enums (`SignalKind` → `"int
 
 | Module | Responsibility |
 | --- | --- |
-| `scene.ts` | Deterministic layout and the whole physical grammar. `rackScene` wraps motherboards into a rack and seats cards in PCI slots; `cardScene` populates a card with ICs and discrete parts; `dieScene` places CFG blocks in layers by breadth-first depth from entry. Also chooses component symbols and generates 45°-chamfer routes. |
-| `PcbCanvas.tsx` | Canvas 2D renderer: motherboards with slots, PCI cards with brackets and gold fingers, DIP ICs, discrete part glyphs, ceramic dies with lead frames, fault LEDs, animated pulses on the selected net. Pan, zoom, hit-testing, double-click to descend. |
+| `scene.ts` | Deterministic layout and the whole physical grammar, in board coordinates. `rackScene` wraps motherboards into a rack and seats cards in PCI slots; `cardScene` populates a card with ICs and discrete parts; `dieScene` places CFG blocks in layers by breadth-first depth from entry. Also chooses component symbols and generates 45°-chamfer routes. |
+| `Scene3D.tsx` | three.js explorer. Extrudes the scene: motherboard slabs lying on the XZ plane with slots and gold contacts, cards standing perpendicular to them, DIP ICs with gold legs, discrete parts, ceramic dies with lead frames, PCB silkscreen planes, fault LEDs. Orbit camera, raycast picking, emissive selection, pulses travelling the selected net. |
 | `AtlasTree.tsx` | Rack tree: motherboards (namespaces) → cards (classes) → ICs and components, with reference designators and load LEDs. |
 | `Inspector.tsx` | Scope details, pad list, block operations, fault list with jump-to-line. |
 | `CodePane.tsx` | Read-only Monaco with a custom `ghostrig` theme and active-line decoration. |

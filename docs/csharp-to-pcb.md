@@ -62,19 +62,21 @@ Signals are derived from the CLR type, mirroring spec §4:
 
 ## Views
 
+The board is a 3D scene: geometry is extruded from the layout, lit, and explored with an orbit camera (drag to orbit, scroll to zoom, right-drag to pan, click to select, double-click to enter). Board titles are painted as silkscreen on the PCB; IC, part and block names are billboard labels so they stay readable from any angle. Selected traces carry a signal pulse.
+
 ### Rack (namespace level)
 
-Each namespace is a motherboard: green FR-4, silkscreen grid, mounting holes, a row of PCI slots with gold contacts. Each class in that namespace is a card seated in a slot — bracket, edge fingers, populated silhouette, fault LED. Cards carry their designator, kind, part count, bus-link count and fault count.
+Each namespace is a motherboard lying flat in the scene: green FR-4, silkscreen grid, mounting holes, a row of PCI slots with gold contacts. Each class in that namespace is a card standing vertically in its slot — steel bracket, gold edge fingers, fault LED. Cards carry their designator, kind, part count, bus-link count and fault count.
 
 Rack layout is deterministic: boards are ordered by project then namespace, cards by namespace then name, and the rack wraps into two (up to four boards) or three columns.
 
 ### Card (class level)
 
-Pulling a card shows its population: methods as DIP ICs with legs, pin-1 dot, pads and operation summary; state members as discrete parts laid out in rows above the ICs, each with a reference designator, name and CLR type. Internal references route as copper traces with 45° chamfers, labelled with the target part.
+Pulling a card turns it to face you: methods are DIP ICs raised off the board with gold legs, pin-1 dot and operation summary; state members are discrete parts laid out in rows above the ICs, each with a reference designator, name and CLR type, and a body colour that reads as a chip. Internal references run as copper tubes with 45° chamfers, labelled with the target part.
 
 ### Die (method level)
 
-The die view is Roslyn's control-flow graph inside a ceramic package with a gold lead frame and pin-1 marker:
+The die view is Roslyn's control-flow graph inside a ceramic package with a gold lead frame and pin-1 marker; blocks are raised tiles on the package, entry and exit tinted, the selected block lit:
 
 - `ControlFlowGraph.Create(IMethodBodyOperation)` — no re-implementation of C#, so loops, `switch` expressions, `try`/`catch`, pattern matching and `finally` regions are all represented correctly.
 - Each `BasicBlock` becomes a functional unit carrying its operations as short text (`call PacketDriver.SubmitBatch(queue)`, `return …`).

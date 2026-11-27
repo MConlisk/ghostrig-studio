@@ -12,7 +12,7 @@ import {
 import { AtlasTree } from './components/AtlasTree';
 import { CodePane } from './components/CodePane';
 import { Inspector, type Mode } from './components/Inspector';
-import { PcbCanvas } from './components/PcbCanvas';
+import { Scene3D } from './components/Scene3D';
 
 function errorMessage(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
@@ -241,7 +241,7 @@ export default function App() {
           <span className="brand-mark">▚</span>
           <div>
             <div className="brand-name">GHOSTRIG STUDIO</div>
-            <div className="brand-sub">C# PCB IDE · v0.2</div>
+            <div className="brand-sub">C# PCB IDE · v0.3</div>
           </div>
         </div>
 
@@ -307,7 +307,7 @@ export default function App() {
         )}
 
         <section className="stage-wrap">
-          <PcbCanvas scene={scene} selected={selected} onSelect={select} onOpen={open} />
+          <Scene3D scene={scene} selected={selected} onSelect={select} onOpen={open} />
         </section>
 
         <aside className="side">
