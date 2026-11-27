@@ -285,12 +285,60 @@ button:disabled {
 }
 
 .tree-group-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-family: var(--mono);
   font-size: 9px;
-  letter-spacing: 0.08em;
-  color: #4d6a5b;
+  letter-spacing: 0.06em;
+  color: #6f8f7d;
   padding: 4px 8px;
   text-transform: uppercase;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.mb-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 132px;
+}
+
+.mb-tag {
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  color: #0a0f0c;
+  background: #2f7f52;
+  border-radius: 2px;
+  padding: 1px 3px;
+}
+
+.mb-project {
+  margin-left: auto;
+  color: #41604f;
+  font-size: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 64px;
+  flex: 0 1 auto;
+}
+
+.tree-subtitle {
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.14em;
+  color: #3f5a4c;
+  padding: 6px 6px 2px;
+}
+
+.refdes {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  color: #a4802a;
+  min-width: 18px;
+  letter-spacing: 0.02em;
 }
 
 .tree-type {

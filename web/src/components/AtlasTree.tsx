@@ -1,8 +1,9 @@
 import type { Atlas, Board, BoardSummary } from '../types';
+import { SIGNAL_LABELS, SYMBOL_PREFIX, isMethod, symbolFor } from '../scene';
 
 interface Props {
   atlas: Atlas;
-  board: Board | null;
+  card: Board | null;
   selectedTypeId: string | null;
   selectedMember: string | null;
   filter: string;
@@ -19,7 +20,7 @@ function ledClass(type: BoardSummary): string {
 
 export function AtlasTree({
   atlas,
-  board,
+  card,
   selectedTypeId,
   selectedMember,
   filter,
@@ -36,18 +37,21 @@ export function AtlasTree({
       type.project.toLowerCase().includes(query)
   );
 
-  const groups = new Map<string, BoardSummary[]>();
+  const motherboards = new Map<string, BoardSummary[]>();
   for (const type of types) {
-    const key = `${type.project} / ${type.namespace || 'global'}`;
-    const bucket = groups.get(key) ?? [];
+    const key = `${type.project}::${type.namespace || 'global'}`;
+    const bucket = motherboards.get(key) ?? [];
     bucket.push(type);
-    groups.set(key, bucket);
+    motherboards.set(key, bucket);
   }
+
+  const methods = card?.pins.filter((pin) => isMethod(pin.memberKind)) ?? [];
+  const parts = card?.pins.filter((pin) => !isMethod(pin.memberKind)) ?? [];
 
   return (
     <aside className="rail">
       <div className="rail-head">
-        <div className="rail-title">WORKSPACE</div>
+        <div className="rail-title">RACK</div>
         <div className="rail-name" title={atlas.workspacePath}>
           {atlas.workspaceName}
         </div>
@@ -58,67 +62,97 @@ export function AtlasTree({
           className="search"
           value={filter}
           onChange={(event) => onFilter(event.target.value)}
-          placeholder="filter packages"
+          placeholder="filter cards"
           spellCheck={false}
         />
       </div>
 
       <div className="tree">
-        {[...groups.entries()].map(([group, items]) => (
-          <div key={group} className="tree-group">
-            <div className="tree-group-title">{group}</div>
-            {items.map((type) => {
-              const active = type.id === selectedTypeId;
-              const expanded = active && board !== null;
+        {[...motherboards.entries()].map(([key, items]) => {
+          const [project, namespace] = key.split('::');
+          return (
+            <div key={key} className="tree-group">
+              <div className="tree-group-title">
+                <span className="mb-tag">MB</span>
+                <span className="mb-name" title={namespace}>
+                  {namespace}
+                </span>
+                <span className="mb-project">{project}</span>
+              </div>
 
-              return (
-                <div key={type.id}>
-                  <button
-                    type="button"
-                    className={`tree-type${active ? ' is-active' : ''}`}
-                    onClick={() => onSelectType(type.id)}
-                    title={type.summary}
-                  >
-                    <span className={ledClass(type)} />
-                    <span className="tree-type-name">{type.name}</span>
-                    <span className="tree-type-kind">{type.kind}</span>
-                    {type.faultCount > 0 && <span className="tree-count">{type.faultCount}</span>}
-                  </button>
+              {items.map((type) => {
+                const active = type.id === selectedTypeId;
+                const expanded = active && card !== null;
 
-                  {expanded && (
-                    <div className="tree-members">
-                      {board.pins.map((pin) => (
-                        <button
-                          key={pin.id}
-                          type="button"
-                          className={`tree-member${selectedMember === pin.name ? ' is-active' : ''}${
-                            pin.referenced ? '' : ' is-dead'
-                          }`}
-                          onClick={() => onSelectMember(pin.name)}
-                          title={`${pin.typeName} · line ${pin.line}`}
-                        >
-                          <span className={`pin-arrow pin-${pin.direction}`}>
-                            {pin.direction === 'in' ? '▸' : '◂'}
-                          </span>
-                          <span className={`signal-dot signal-${pin.signal}`} />
-                          <span className="tree-member-name">{pin.name}</span>
-                          <span className="tree-member-line">{pin.line}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        ))}
+                return (
+                  <div key={type.id}>
+                    <button
+                      type="button"
+                      className={`tree-type${active ? ' is-active' : ''}`}
+                      onClick={() => onSelectType(type.id)}
+                      title={type.summary}
+                    >
+                      <span className={ledClass(type)} />
+                      <span className="tree-type-name">{type.name}</span>
+                      <span className="tree-type-kind">{type.kind}</span>
+                      {type.faultCount > 0 && <span className="tree-count">{type.faultCount}</span>}
+                    </button>
 
-        {types.length === 0 && <div className="tree-empty">No packages match “{filter}”.</div>}
+                    {expanded && (
+                      <div className="tree-members">
+                        {methods.length > 0 && <div className="tree-subtitle">IC</div>}
+                        {methods.map((method, index) => (
+                          <button
+                            key={method.id}
+                            type="button"
+                            className={`tree-member${selectedMember === method.name ? ' is-active' : ''}${
+                              method.referenced ? '' : ' is-dead'
+                            }`}
+                            onClick={() => onSelectMember(method.name)}
+                            title={`${method.typeName} · line ${method.line}`}
+                          >
+                            <span className="refdes">U{index + 1}</span>
+                            <span className={`signal-dot signal-${method.signal}`} />
+                            <span className="tree-member-name">{method.name}</span>
+                            <span className="tree-member-line">{method.line}</span>
+                          </button>
+                        ))}
+
+                        {parts.length > 0 && <div className="tree-subtitle">COMPONENT</div>}
+                        {parts.map((part) => {
+                          const symbol = symbolFor(part.memberKind, part.signal);
+                          return (
+                            <button
+                              key={part.id}
+                              type="button"
+                              className={`tree-member${selectedMember === part.name ? ' is-active' : ''}${
+                                part.referenced ? '' : ' is-dead'
+                              }`}
+                              onClick={() => onSelectMember(part.name)}
+                              title={`${SIGNAL_LABELS[part.signal]} · ${part.typeName} · line ${part.line}`}
+                            >
+                              <span className="refdes">{SYMBOL_PREFIX[symbol]}</span>
+                              <span className={`signal-dot signal-${part.signal}`} />
+                              <span className="tree-member-name">{part.name}</span>
+                              <span className="tree-member-line">{part.line}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
+
+        {types.length === 0 && <div className="tree-empty">No cards match “{filter}”.</div>}
       </div>
 
       <div className="rail-foot">
-        <span>{atlas.types.length} packages</span>
-        <span>{atlas.edges.length} traces</span>
+        <span>{motherboards.size} boards</span>
+        <span>{atlas.types.length} cards</span>
         <span>{atlas.faults.length} faults</span>
       </div>
     </aside>

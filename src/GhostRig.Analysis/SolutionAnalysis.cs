@@ -113,7 +113,7 @@ public sealed class SolutionAnalysis
                 faults.Add(new FaultModel(
                     "info",
                     "GHOST1003",
-                    $"Orphan IC: '{scan.Entry.DisplayName}' has no traces in or out of the solution.",
+                    $"Orphan card: '{scan.Entry.DisplayName}' has no traces in or out of the solution.",
                     scan.Entry.DisplayName,
                     scan.Entry.File,
                     scan.Entry.Line));

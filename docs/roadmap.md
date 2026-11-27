@@ -27,7 +27,7 @@ Static estimates are honest but coarse. To restore the prototype's "every step c
 
 - **Instrumented IL.** Rewrite method bodies with a counter at each sequence point via `Mono.Cecil` or Roslyn `IIncrementalGenerator` + IL emit, or sample with `EventPipe`/`dotnet-trace` counters.
 - **Published cost tables.** Allocation counts from `GC.GetAllocations`-style sampling; per-call counts from instrumentation.
-- **Board heat map.** Colour packages by measured cost, and draw allocation pressure as trace width.
+- **Card heat map.** Colour ICs by measured cost, and draw allocation pressure as trace width.
 - **Regression budgets.** `@Budget`-style attributes in C# (`[StepBudget(2_000_000)]`) enforced by a test run, so a refactor that doubles a hot path fails CI.
 
 ## Phase 4 — Workspace breadth

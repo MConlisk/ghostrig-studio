@@ -19,9 +19,9 @@ TypeScanner ── one walk per type ──▶ TypeScan
    │             call/branch counts, unused parameters
    ▼
 SolutionAnalysis ── scans + dependency edges + integrity rules + compiler diagnostics
-   │                 ──▶ AtlasModel (chassis) and the fault table
-   ├──────────────▶ BoardBuilder  ──▶ BoardModel   (one type: pads, traces, faults)
-   └──────────────▶ NetlistBuilder ─▶ NetlistModel (one member: CFG as basic blocks)
+   │                 ──▶ AtlasModel (rack) and the fault table
+   ├──────────────▶ BoardBuilder  ──▶ BoardModel   (card population: ICs, parts, traces, faults)
+   └──────────────▶ NetlistBuilder ─▶ NetlistModel (die: CFG as basic blocks)
    │
    ▼
 ASP.NET Core minimal API  ── /api/atlas, /api/board, /api/netlist, /api/source, /api/build
@@ -42,8 +42,8 @@ React IDE ── scene builders (layout) ── Canvas 2D renderer ── Monaco
 | `SolutionIndex` | Maps type ids to `TypeEntry` (symbol, project, compilation, document, file, line span). Also reads source text for the API. |
 | `TypeScanner` | The only place that walks syntax. Produces `MemberScan` rows: direction, wire signal, CLR type, line, call/branch counts, intra-type targets, external types, unused parameters. |
 | `SolutionAnalysis` | Immutable per-workspace result: scans, `AtlasModel`, fault list, dead-member set. |
-| `BoardBuilder` | Projects a `TypeScan` into a board: pads, internal traces, scoped faults, metrics. |
-| `NetlistBuilder` | Builds the control-flow graph with `ControlFlowGraph.Create(IMethodBodyOperation)` and flattens `BasicBlock`s into UI-friendly nodes with labelled successors. |
+| `BoardBuilder` | Projects a `TypeScan` into a card population: ICs, discrete parts, internal traces, scoped faults, metrics. |
+| `NetlistBuilder` | Builds the die: `ControlFlowGraph.Create(IMethodBodyOperation)` flattened into UI-friendly nodes with labelled successors. |
 | `BuildRunner` | Streams `dotnet build` for the open workspace, with a three-minute cap. |
 
 ### `GhostRig.Server`
@@ -54,9 +54,9 @@ Minimal API, JSON configured camelCase with string enums (`SignalKind` → `"int
 
 | Module | Responsibility |
 | --- | --- |
-| `scene.ts` | Deterministic layout. Atlas groups types into namespace columns; boards lay pads on a grid; netlists place blocks in layers by breadth-first depth from the entry block. Also generates 45°-chamfer orthogonal routes. |
-| `PcbCanvas.tsx` | Canvas 2D renderer: solder mask, silkscreen grid, mounting holes, IC packages, gold pads, fault LEDs, animated signal pulses on the selected net. Pan, zoom, hit-testing, double-click to descend. |
-| `AtlasTree.tsx` | Project/namespace/type tree with load LEDs and member expansion. |
+| `scene.ts` | Deterministic layout and the whole physical grammar. `rackScene` wraps motherboards into a rack and seats cards in PCI slots; `cardScene` populates a card with ICs and discrete parts; `dieScene` places CFG blocks in layers by breadth-first depth from entry. Also chooses component symbols and generates 45°-chamfer routes. |
+| `PcbCanvas.tsx` | Canvas 2D renderer: motherboards with slots, PCI cards with brackets and gold fingers, DIP ICs, discrete part glyphs, ceramic dies with lead frames, fault LEDs, animated pulses on the selected net. Pan, zoom, hit-testing, double-click to descend. |
+| `AtlasTree.tsx` | Rack tree: motherboards (namespaces) → cards (classes) → ICs and components, with reference designators and load LEDs. |
 | `Inspector.tsx` | Scope details, pad list, block operations, fault list with jump-to-line. |
 | `CodePane.tsx` | Read-only Monaco with a custom `ghostrig` theme and active-line decoration. |
 

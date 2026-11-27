@@ -24,6 +24,47 @@ export const SIGNAL_LABELS: Record<Signal, string> = {
   void: 'VOID'
 };
 
+/** Discrete part drawn for a non-method member. */
+export type ComponentSymbol =
+  | 'resistor'
+  | 'capacitor'
+  | 'led'
+  | 'memory'
+  | 'crystal'
+  | 'header'
+  | 'network'
+  | 'jumper'
+  | 'socket'
+  | 'testpoint';
+
+export const SYMBOL_LABELS: Record<ComponentSymbol, string> = {
+  resistor: 'resistor',
+  capacitor: 'capacitor',
+  led: 'LED',
+  memory: 'flash',
+  crystal: 'crystal',
+  header: 'header',
+  network: 'network',
+  jumper: 'jumper',
+  socket: 'socket',
+  testpoint: 'test point'
+};
+
+export const SYMBOL_PREFIX: Record<ComponentSymbol, string> = {
+  resistor: 'R',
+  capacitor: 'C',
+  led: 'D',
+  memory: 'M',
+  crystal: 'Y',
+  header: 'J',
+  network: 'RN',
+  jumper: 'JP',
+  socket: 'X',
+  testpoint: 'TP'
+};
+
+export type Variant = 'card' | 'ic' | 'component' | 'block';
+
 export interface Point {
   x: number;
   y: number;
@@ -43,6 +84,8 @@ export interface SceneNode {
   y: number;
   w: number;
   h: number;
+  variant: Variant;
+  symbol?: ComponentSymbol;
   designator: string;
   title: string;
   subtitle: string;
@@ -53,6 +96,28 @@ export interface SceneNode {
   pads: Pad[];
   isEntry?: boolean;
   isExit?: boolean;
+}
+
+export interface Slot {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  index: number;
+}
+
+export type PlateKind = 'motherboard' | 'card' | 'die';
+
+export interface Plate {
+  kind: PlateKind;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  designator: string;
+  title: string;
+  subtitle: string;
+  slots: Slot[];
 }
 
 export interface SceneTrace {
@@ -66,19 +131,60 @@ export interface SceneTrace {
 }
 
 export interface Scene {
+  plates: Plate[];
   nodes: SceneNode[];
   traces: SceneTrace[];
-  kind: 'atlas' | 'board' | 'netlist' | 'empty';
+  kind: 'rack' | 'card' | 'die' | 'empty';
   caption: string;
 }
 
-export const EMPTY_SCENE: Scene = { nodes: [], traces: [], kind: 'empty', caption: '' };
+export const EMPTY_SCENE: Scene = { plates: [], nodes: [], traces: [], kind: 'empty', caption: '' };
 
 export function severityRank(faults: Fault[]): 'error' | 'warning' | 'info' | undefined {
   if (faults.some((f) => f.severity === 'error')) return 'error';
   if (faults.some((f) => f.severity === 'warning')) return 'warning';
   if (faults.length > 0) return 'info';
   return undefined;
+}
+
+export function isMethod(kind: string): boolean {
+  return kind === 'method' || kind === 'constructor';
+}
+
+/** Which discrete part stands in for a field, property, event or constant. */
+export function symbolFor(memberKind: string, signal: Signal): ComponentSymbol {
+  if (memberKind === 'event') return 'header';
+  if (memberKind === 'constant') return 'testpoint';
+
+  switch (signal) {
+    case 'integer':
+      return 'resistor';
+    case 'float':
+      return 'capacitor';
+    case 'boolean':
+      return 'led';
+    case 'string':
+      return 'memory';
+    case 'array':
+      return 'network';
+    case 'task':
+      return 'crystal';
+    case 'object':
+      return 'socket';
+    default:
+      return 'testpoint';
+  }
+}
+
+function shortNamespace(namespace: string): string {
+  if (!namespace) return 'global';
+  const parts = namespace.split('.');
+  return parts.length <= 2 ? namespace : `…${parts.slice(-2).join('.')}`;
+}
+
+function shortTitle(name: string, keep = 3): string {
+  const parts = name.split('.');
+  return parts.slice(-keep).join('.');
 }
 
 /** Orthogonal trace with 45° chamfers, the way the prototype routes copper. */
@@ -88,7 +194,7 @@ function route(a: Point, b: Point): Point[] {
   }
 
   const span = Math.abs(b.x - a.x);
-  const midX = span > 150 ? (a.x + b.x) / 2 : Math.min(a.x, b.x) - 42;
+  const midX = span > 150 ? (a.x + b.x) / 2 : Math.min(a.x, b.x) - 46;
   const sy = Math.sign(b.y - a.y);
   const c = Math.max(
     2,
@@ -129,94 +235,135 @@ function routeLoopVertical(a: Point, b: Point, channelX: number): Point[] {
   return [a, { x: a.x + 20, y: a.y + 20 }, { x: channelX, y: a.y + 20 }, { x: channelX, y: b.y + 20 }, { x: b.x + 20, y: b.y + 20 }, b];
 }
 
-function routeBack(a: Point, b: Point): Point[] {
-  const midY = Math.max(a.y, b.y) + 54;
-  return [a, { x: a.x + 18, y: a.y + 18 }, { x: a.x + 18, y: midY }, { x: b.x - 18, y: midY }, { x: b.x - 18, y: b.y + 18 }, b];
-}
-
 // ---------------------------------------------------------------------------
-// Chassis: every type is an IC, every dependency a copper trace.
+// Rack: each namespace is a motherboard, each class a PCI card in a slot.
 // ---------------------------------------------------------------------------
-function shortNamespace(namespace: string): string {
-  if (!namespace) return 'global';
-  const parts = namespace.split('.');
-  return parts.length <= 2 ? namespace : `…${parts.slice(-2).join('.')}`;
-}
+export function rackScene(atlas: Atlas): Scene {
+  const groups = new Map<string, BoardSummary[]>();
+  const ordered: string[] = [];
 
-export function atlasScene(atlas: Atlas): Scene {
-  const sorted = [...atlas.types].sort(
-    (a, b) =>
-      `${a.project}/${a.namespace}/${a.name}`.localeCompare(`${b.project}/${b.namespace}/${b.name}`)
-  );
-
-  const groups: { key: string; items: BoardSummary[] }[] = [];
-  for (const type of sorted) {
-    const key = `${type.project} · ${type.namespace || 'global'}`;
-    const last = groups[groups.length - 1];
-    if (last && last.key === key) {
-      last.items.push(type);
-    } else {
-      groups.push({ key, items: [type] });
+  for (const type of [...atlas.types].sort(
+    (a, b) => `${a.project}/${a.namespace}/${a.name}`.localeCompare(`${b.project}/${b.namespace}/${b.name}`)
+  )) {
+    const key = `${type.project}::${type.namespace || 'global'}`;
+    if (!groups.has(key)) {
+      groups.set(key, []);
+      ordered.push(key);
     }
+    groups.get(key)!.push(type);
   }
 
-  const nodeW = 250;
-  const nodeH = 96;
-  const gapX = 96;
-  const gapY = 52;
-  const rowsPerColumn = 4;
+  const cardW = 176;
+  const cardH = 196;
+  const slotGap = 34;
+  const perRow = 4;
 
+  const linkCount = new Map<string, number>();
+  for (const edge of atlas.edges) {
+    linkCount.set(edge.from, (linkCount.get(edge.from) ?? 0) + 1);
+    linkCount.set(edge.to, (linkCount.get(edge.to) ?? 0) + 1);
+  }
+
+  interface BoardPlan {
+    key: string;
+    project: string;
+    namespace: string;
+    width: number;
+    height: number;
+    cards: { card: BoardSummary; x: number; y: number }[];
+  }
+
+  const plans: BoardPlan[] = ordered.map((key) => {
+    const cards = groups.get(key)!;
+    const [project, namespace] = key.split('::');
+    const rows = Math.ceil(cards.length / perRow);
+    const columns = Math.min(cards.length, perRow);
+    const width = Math.max(380, columns * (cardW + slotGap) + 100);
+    const height = 92 + rows * (cardH + 46) + 22;
+
+    return {
+      key,
+      project,
+      namespace,
+      width,
+      height,
+      cards: cards.map((card, index) => ({
+        card,
+        x: 50 + (index % perRow) * (cardW + slotGap),
+        y: 76 + Math.floor(index / perRow) * (cardH + 46)
+      }))
+    };
+  });
+
+  // Motherboards sit side by side in a rack, wrapping into rows.
+  const rackColumns = plans.length <= 1 ? 1 : plans.length <= 4 ? 2 : 3;
+  const cellW = Math.max(...plans.map((plan) => plan.width)) + 74;
+  const cellH = Math.max(...plans.map((plan) => plan.height)) + 82;
+
+  const plates: Plate[] = [];
   const nodes: SceneNode[] = [];
-  const positions = new Map<string, Point>();
-  let column = 0;
-  let designator = 1;
+  const boxes = new Map<string, { x: number; y: number; w: number; h: number; board: string }>();
 
-  for (const group of groups) {
-    const columns = Math.ceil(group.items.length / rowsPerColumn) || 1;
-    group.items.forEach((type, index) => {
-      const localColumn = Math.floor(index / rowsPerColumn);
-      const row = index % rowsPerColumn;
-      const x = (column + localColumn) * (nodeW + gapX);
-      const y = row * (nodeH + gapY);
+  plans.forEach((plan, planIndex) => {
+    const boardX = (planIndex % rackColumns) * cellW;
+    const boardY = Math.floor(planIndex / rackColumns) * cellH;
+    const slots: Slot[] = [];
 
-      const faults = atlas.faults.filter(
-        (f) => f.member?.startsWith(`${type.namespace}.${type.name}`) || false
-      );
+    plan.cards.forEach((placement, index) => {
+      const x = boardX + placement.x;
+      const y = boardY + placement.y;
 
+      slots.push({ x, y: y + cardH - 2, w: cardW, h: 16, index: index + 1 });
+
+      const faults = placement.card.faultCount;
       nodes.push({
-        id: type.id,
+        id: placement.card.id,
         x,
         y,
-        w: nodeW,
-        h: nodeH,
-        designator: `U${String(designator++).padStart(2, '0')}`,
-        title: type.name,
-        subtitle: `${type.kind} · ${shortNamespace(type.namespace)}`,
-        meta: [`${type.memberCount} pins`, `${type.faultCount} faults`],
+        w: cardW,
+        h: cardH,
+        variant: 'card',
+        designator: `PCI${index + 1}`,
+        title: placement.card.name,
+        subtitle: `${placement.card.kind} · ${placement.card.memberCount} parts`,
+        meta: [`${linkCount.get(placement.card.id) ?? 0} bus links`, `${faults} faults`],
         lines: [],
-        severity: type.errorCount > 0 ? 'error' : type.faultCount > 0 ? 'warning' : severityRank(faults),
-        dim: false,
+        severity: placement.card.errorCount > 0 ? 'error' : faults > 0 ? 'warning' : undefined,
         pads: []
       });
 
-      positions.set(type.id, { x, y });
+      boxes.set(placement.card.id, { x, y, w: cardW, h: cardH, board: plan.key });
     });
 
-    column += columns;
-  }
+    plates.push({
+      kind: 'motherboard',
+      x: boardX,
+      y: boardY,
+      w: plan.width,
+      h: plan.height,
+      designator: `MB${String(planIndex + 1).padStart(2, '0')}`,
+      title: shortNamespace(plan.namespace),
+      subtitle: `${plan.project} · ${plan.cards.length} card(s)`,
+      slots
+    });
+  });
 
   const traces: SceneTrace[] = [];
   for (const edge of atlas.edges) {
-    const from = positions.get(edge.from);
-    const to = positions.get(edge.to);
+    const from = boxes.get(edge.from);
+    const to = boxes.get(edge.to);
     if (!from || !to) continue;
 
-    const a = { x: from.x + nodeW, y: from.y + nodeH / 2 };
-    const b = { x: to.x, y: to.y + nodeH / 2 };
+    // Copper only runs inside a board; cross-board links live on the backplane
+    // and are counted on each card instead of being drawn as false traces.
+    if (from.board !== to.board) continue;
+
+    const a = { x: from.x + from.w + 6, y: from.y + from.h / 2 };
+    const b = { x: to.x - 6, y: to.y + to.h / 2 };
 
     traces.push({
       id: `${edge.from}>${edge.to}`,
-      points: b.x > a.x ? route(a, b) : routeBack(a, b),
+      points: b.x > a.x ? route(a, b) : route({ x: from.x, y: from.y + from.h / 2 }, b),
       signal: edge.kind === 'inherit' ? 'object' : edge.kind === 'implement' ? 'execution' : 'object',
       fromId: edge.from,
       toId: edge.to,
@@ -226,71 +373,135 @@ export function atlasScene(atlas: Atlas): Scene {
   }
 
   return {
+    plates,
     nodes,
     traces,
-    kind: 'atlas',
-    caption: `${atlas.types.length} type packages · ${atlas.edges.length} dependency traces`
+    kind: 'rack',
+    caption: `${plates.length} motherboard(s) · ${nodes.length} cards · ${atlas.edges.length} bus traces`
   };
 }
 
 // ---------------------------------------------------------------------------
-// Board: one type, its members as ICs, internal references as traces.
+// Card: a class PCB. Methods are ICs, state members are discrete components.
 // ---------------------------------------------------------------------------
-export function boardScene(board: Board): Scene {
+export function cardScene(board: Board): Scene {
   const pins = [...board.pins].sort((a, b) => a.line - b.line || a.name.localeCompare(b.name));
-  const nodeW = 268;
-  const nodeH = 82;
-  const gapX = 120;
-  const gapY = 74;
-  const columns = pins.length > 9 ? 4 : 3;
+  const methods = pins.filter((pin) => isMethod(pin.memberKind));
+  const parts = pins.filter((pin) => !isMethod(pin.memberKind));
+
+  const icW = 244;
+  const icH = 96;
+  const icGapX = 46;
+  const icGapY = 58;
+  const partW = 158;
+  const partH = 52;
+  const partGapX = 26;
+  const partGapY = 16;
+
+  const icColumns = Math.min(Math.max(methods.length, 1), 3);
+  const icRows = Math.ceil(methods.length / icColumns) || 1;
+  const partColumns = Math.min(Math.max(parts.length, 1), 4);
+  const partRows = Math.ceil(parts.length / partColumns) || 1;
+
+  const contentW = Math.max(
+    icColumns * icW + (icColumns - 1) * icGapX,
+    partColumns * partW + (partColumns - 1) * partGapX
+  );
+
+  const plateX = 0;
+  const plateY = 0;
+  const plateW = contentW + 150;
+  const plateH = 128 + partRows * (partH + partGapY) + 28 + icRows * (icH + icGapY) + 86;
+
+  const partsTop = plateY + 104;
+  const icTop = partsTop + partRows * (partH + partGapY) + 26;
+  const contentX = plateX + 74 + (contentW - (partColumns * partW + (partColumns - 1) * partGapX)) / 2;
+  const icX = plateX + 74 + (contentW - (icColumns * icW + (icColumns - 1) * icGapX)) / 2;
 
   const nodes: SceneNode[] = [];
-  const padByPin = new Map<string, Pad>();
+  const pads = new Map<string, Pad>();
 
-  pins.forEach((pin, index) => {
-    const col = index % columns;
-    const row = Math.floor(index / columns);
-    const x = col * (nodeW + gapX);
-    const y = row * (nodeH + gapY);
+  parts.forEach((part, index) => {
+    const row = Math.floor(index / partColumns);
+    const column = index % partColumns;
+    const x = contentX + column * (partW + partGapX);
+    const y = partsTop + row * (partH + partGapY);
+    const symbol = symbolFor(part.memberKind, part.signal);
+    const faults = board.faults.filter((fault) => fault.member?.endsWith(`.${part.name}`));
 
-    const pad: Pad = {
-      id: pin.id,
-      x: pin.direction === 'in' ? x : x + nodeW,
-      y: y + nodeH / 2,
-      signal: pin.signal,
-      dir: pin.direction
-    };
-
-    const faults = board.faults.filter((f) => f.member?.endsWith(`.${pin.name}`));
+    const leftPad: Pad = { id: `${part.id}:left`, x, y: y + partH / 2, signal: part.signal, dir: 'in' };
+    const rightPad: Pad = { id: `${part.id}:right`, x: x + partW, y: y + partH / 2, signal: part.signal, dir: 'out' };
 
     nodes.push({
-      id: pin.id,
+      id: part.id,
       x,
       y,
-      w: nodeW,
-      h: nodeH,
-      designator: `J${String(index + 1).padStart(2, '0')}`,
-      title: pin.name,
-      subtitle: `${pin.memberKind} → ${pin.typeName}`,
-      meta: [`L${pin.line}`, pin.direction === 'in' ? 'input pad' : 'output pad'],
+      w: partW,
+      h: partH,
+      variant: 'component',
+      symbol,
+      designator: `${SYMBOL_PREFIX[symbol]}${index + 1}`,
+      title: part.name,
+      subtitle: part.typeName,
+      meta: [`L${part.line}`],
       lines: [],
-      severity: pin.referenced ? severityRank(faults) : 'warning',
-      dim: !pin.referenced,
-      pads: [pad]
+      severity: part.referenced ? severityRank(faults) : 'warning',
+      dim: !part.referenced,
+      pads: [leftPad, rightPad]
     });
 
-    padByPin.set(pin.id, pad);
+    pads.set(part.id, leftPad);
+    pads.set(`${part.id}:right`, rightPad);
+  });
+
+  methods.forEach((method, index) => {
+    const row = Math.floor(index / icColumns);
+    const column = index % icColumns;
+    const x = icX + column * (icW + icGapX);
+    const y = icTop + row * (icH + icGapY);
+    const faults = board.faults.filter((fault) => fault.member?.endsWith(`.${method.name}`));
+
+    const inPad: Pad = { id: `${method.id}:in`, x, y: y + icH / 2, signal: method.signal, dir: 'in' };
+    const outPad: Pad = { id: `${method.id}:out`, x: x + icW, y: y + icH / 2, signal: method.signal, dir: 'out' };
+
+    nodes.push({
+      id: method.id,
+      x,
+      y,
+      w: icW,
+      h: icH,
+      variant: 'ic',
+      designator: `U${index + 1}`,
+      title: method.name,
+      subtitle: `${method.memberKind} → ${method.typeName}`,
+      meta: [`L${method.line}`, SIGNAL_LABELS[method.signal]],
+      lines: [],
+      severity: method.referenced ? severityRank(faults) : 'warning',
+      dim: !method.referenced,
+      pads: [inPad, outPad]
+    });
+
+    pads.set(method.id, inPad);
+    pads.set(`${method.id}:out`, outPad);
   });
 
   const traces: SceneTrace[] = [];
   for (const trace of board.traces) {
-    const a = padByPin.get(trace.fromPin);
-    const b = padByPin.get(trace.toPin);
+    const sourceNode = nodes.find((node) => node.id === trace.fromPin);
+    const targetNode = nodes.find((node) => node.id === trace.toPin);
+    if (!sourceNode || !targetNode) continue;
+
+    const a = pads.get(`${trace.fromPin}:out`) ?? pads.get(trace.fromPin);
+    const b = pads.get(`${trace.toPin}:right`) ?? pads.get(trace.toPin);
     if (!a || !b) continue;
+
+    const targetIsPart = targetNode.variant === 'component';
+    const sourcePoint = { x: a.x, y: a.y };
+    const targetPoint = { x: targetIsPart ? b.x : b.x, y: b.y };
 
     traces.push({
       id: trace.id,
-      points: route({ x: a.x, y: a.y }, { x: b.x, y: b.y }),
+      points: route(sourcePoint, targetPoint),
       signal: trace.signal,
       fromId: trace.fromPin,
       toId: trace.toPin,
@@ -299,22 +510,35 @@ export function boardScene(board: Board): Scene {
     });
   }
 
+  const plate: Plate = {
+    kind: 'card',
+    x: plateX,
+    y: plateY,
+    w: plateW,
+    h: plateH,
+    designator: 'CARD',
+    title: board.name,
+    subtitle: `${board.kind} · ${shortTitle(board.namespace, 2)}`,
+    slots: []
+  };
+
   return {
+    plates: [plate],
     nodes,
     traces,
-    kind: 'board',
-    caption: `${board.pins.length} pads · ${board.traces.length} internal traces · ${board.traces.length === 0 ? 'no intra-type coupling' : 'coupled'}`,
+    kind: 'card',
+    caption: `${methods.length} IC(s) · ${parts.length} component(s) · ${board.traces.length} internal traces`
   };
 }
 
 // ---------------------------------------------------------------------------
-// Netlist: Roslyn control-flow graph as a chain of execution ICs.
+// Die: a method's control-flow graph inside its IC package.
 // ---------------------------------------------------------------------------
-export function netlistScene(netlist: Netlist): Scene {
-  const byId = new Map(netlist.nodes.map((n) => [n.id, n]));
+export function dieScene(netlist: Netlist): Scene {
+  const byId = new Map(netlist.nodes.map((node) => [node.id, node]));
   const distance = new Map<string, number>();
 
-  const queue = netlist.nodes.filter((n) => n.isEntry).map((n) => n.id);
+  const queue = netlist.nodes.filter((node) => node.isEntry).map((node) => node.id);
   queue.forEach((id) => distance.set(id, 0));
 
   while (queue.length > 0) {
@@ -330,7 +554,7 @@ export function netlistScene(netlist: Netlist): Scene {
   }
 
   let maxDepth = 0;
-  distance.forEach((d) => (maxDepth = Math.max(maxDepth, d)));
+  distance.forEach((depth) => (maxDepth = Math.max(maxDepth, depth)));
   for (const node of netlist.nodes) {
     if (!distance.has(node.id)) {
       distance.set(node.id, maxDepth + 1);
@@ -349,18 +573,21 @@ export function netlistScene(netlist: Netlist): Scene {
   const nodeH = 104;
   const gapX = 44;
   const gapY = 76;
+  const marginX = 76;
+  const marginTop = 104;
+  const marginBottom = 88;
   const maxColumns = Math.max(1, ...Array.from(layers.values(), (bucket) => bucket.length));
+  const totalRows = Math.max(1, Math.max(...Array.from(distance.values(), (depth) => depth)) + 1);
 
   const nodes: SceneNode[] = [];
-  const center = new Map<string, Point>();
+  const centers = new Map<string, Point>();
 
-  // Vertical signal flow: depth runs down the panel, siblings sit side by side.
   [...layers.entries()]
     .sort((a, b) => a[0] - b[0])
     .forEach(([depth, bucket]) => {
       bucket.forEach((block, column) => {
-        const x = column * (nodeW + gapX);
-        const y = depth * (nodeH + gapY);
+        const x = marginX + column * (nodeW + gapX);
+        const y = marginTop + depth * (nodeH + gapY);
         const ops = block.operations.slice(0, 2);
         const rest = block.operations.length - ops.length;
 
@@ -370,12 +597,12 @@ export function netlistScene(netlist: Netlist): Scene {
           y,
           w: nodeW,
           h: nodeH,
+          variant: 'block',
           designator: block.id,
           title: block.isEntry ? 'ENTRY' : block.isExit ? 'EXIT' : block.kind,
           subtitle: ops[0] ?? (block.branch ? `if ${block.branch}` : block.region.toLowerCase()),
           meta: [`L${block.line}`, `${block.steps} steps`, block.calls > 0 ? `${block.calls} call(s)` : 'no calls'],
           lines: [...ops.slice(1), rest > 0 ? `+${rest} more op(s)` : ''].filter(Boolean),
-          severity: undefined,
           pads: [
             { id: `${block.id}:in`, x: x + nodeW / 2, y, signal: 'execution', dir: 'in' },
             { id: `${block.id}:out`, x: x + nodeW / 2, y: y + nodeH, signal: 'execution', dir: 'out' }
@@ -384,19 +611,20 @@ export function netlistScene(netlist: Netlist): Scene {
           isExit: block.isExit
         });
 
-        center.set(block.id, { x, y });
+        centers.set(block.id, { x, y });
       });
     });
 
   const traces: SceneTrace[] = [];
-  const channelX = maxColumns * (nodeW + gapX) + 24;
+  const contentW = maxColumns * nodeW + (maxColumns - 1) * gapX;
+  const channelX = marginX + contentW + 30;
 
   for (const block of netlist.nodes) {
-    const from = center.get(block.id);
+    const from = centers.get(block.id);
     if (!from) continue;
 
     for (const edge of block.outgoing) {
-      const to = center.get(edge.target);
+      const to = centers.get(edge.target);
       if (!to) continue;
 
       const a = { x: from.x + nodeW / 2, y: from.y + nodeH };
@@ -415,10 +643,24 @@ export function netlistScene(netlist: Netlist): Scene {
     }
   }
 
+  const contentH = totalRows * nodeH + (totalRows - 1) * gapY;
+  const plate: Plate = {
+    kind: 'die',
+    x: 0,
+    y: 0,
+    w: marginX * 2 + contentW + 44,
+    h: marginTop + contentH + marginBottom,
+    designator: 'DIE',
+    title: `${netlist.typeName}.${netlist.name}`,
+    subtitle: netlist.signature,
+    slots: []
+  };
+
   return {
+    plates: [plate],
     nodes,
     traces,
-    kind: 'netlist',
-    caption: `${netlist.nodes.length} basic blocks · ${netlist.metrics.calls} calls · ${netlist.metrics.steps} est. steps`,
+    kind: 'die',
+    caption: `${netlist.nodes.length} blocks · ${netlist.metrics.calls} calls · ${netlist.metrics.steps} est. steps`,
   };
 }

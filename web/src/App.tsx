@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from './api';
 import type { Atlas, Board, BuildResult, Fault, Netlist, SourceDoc } from './types';
-import { EMPTY_SCENE, SIGNAL_COLORS, SIGNAL_LABELS, atlasScene, boardScene, netlistScene } from './scene';
+import {
+  EMPTY_SCENE,
+  SIGNAL_COLORS,
+  SIGNAL_LABELS,
+  cardScene,
+  dieScene,
+  rackScene
+} from './scene';
 import { AtlasTree } from './components/AtlasTree';
 import { CodePane } from './components/CodePane';
 import { Inspector, type Mode } from './components/Inspector';
@@ -19,9 +26,9 @@ function errorMessage(error: unknown): string {
 
 export default function App() {
   const [atlas, setAtlas] = useState<Atlas | null>(null);
-  const [board, setBoard] = useState<Board | null>(null);
+  const [card, setCard] = useState<Board | null>(null);
   const [netlist, setNetlist] = useState<Netlist | null>(null);
-  const [mode, setMode] = useState<Mode>('chassis');
+  const [mode, setMode] = useState<Mode>('rack');
   const [selected, setSelected] = useState<string | null>(null);
   const [filter, setFilter] = useState('');
   const [doc, setDoc] = useState<SourceDoc | null>(null);
@@ -69,15 +76,15 @@ export default function App() {
     };
   }, [request]);
 
-  const openType = useCallback(
+  const openCard = useCallback(
     async (id: string) => {
       setBusy(true);
       setError(null);
       try {
         const result = await api.board(id);
-        setBoard(result);
+        setCard(result);
         setNetlist(null);
-        setMode('board');
+        setMode('card');
         setSelected(null);
         showSource(result.file, result.line);
       } catch (err) {
@@ -91,13 +98,13 @@ export default function App() {
 
   const openMember = useCallback(
     async (member: string) => {
-      if (!board) return;
+      if (!card) return;
       setBusy(true);
       setError(null);
       try {
-        const result = await api.netlist(board.id, member);
+        const result = await api.netlist(card.id, member);
         setNetlist(result);
-        setMode('netlist');
+        setMode('die');
         setSelected(
           result.nodes.find((node) => node.operations.length > 0)?.id ??
             result.nodes.find((node) => node.isEntry)?.id ??
@@ -111,18 +118,18 @@ export default function App() {
         setBusy(false);
       }
     },
-    [board, showSource]
+    [card, showSource]
   );
 
-  const goChassis = useCallback(() => {
-    setMode('chassis');
-    setBoard(null);
+  const goRack = useCallback(() => {
+    setMode('rack');
+    setCard(null);
     setNetlist(null);
     setSelected(null);
   }, []);
 
-  const goBoard = useCallback(() => {
-    setMode('board');
+  const goCard = useCallback(() => {
+    setMode('card');
     setNetlist(null);
     setSelected(null);
   }, []);
@@ -132,37 +139,37 @@ export default function App() {
       setSelected(id);
       if (!id) return;
 
-      if (mode === 'netlist' && netlist) {
+      if (mode === 'die' && netlist) {
         const block = netlist.nodes.find((node) => node.id === id);
         if (block) showSource(netlist.file, block.line);
-      } else if (mode === 'board' && board) {
-        const pin = board.pins.find((entry) => entry.id === id);
-        if (pin) showSource(board.file, pin.line);
+      } else if (mode === 'card' && card) {
+        const pin = card.pins.find((entry) => entry.id === id);
+        if (pin) showSource(card.file, pin.line);
       } else if (atlas) {
         const type = atlas.types.find((entry) => entry.id === id);
         if (type) showSource(type.file, type.line);
       }
     },
-    [mode, netlist, board, atlas, showSource]
+    [mode, netlist, card, atlas, showSource]
   );
 
   const open = useCallback(
     (id: string) => {
-      if (mode === 'board' && board) {
-        const pin = board.pins.find((entry) => entry.id === id);
+      if (mode === 'card' && card) {
+        const pin = card.pins.find((entry) => entry.id === id);
         if (pin) void openMember(pin.name);
         return;
       }
 
-      if (mode === 'chassis') {
-        void openType(id);
+      if (mode === 'rack') {
+        void openCard(id);
         return;
       }
 
       const block = netlist?.nodes.find((node) => node.id === id);
       if (block && netlist) showSource(netlist.file, block.line);
     },
-    [mode, board, netlist, openMember, openType, showSource]
+    [mode, card, netlist, openMember, openCard, showSource]
   );
 
   const openFault = useCallback(
@@ -179,9 +186,9 @@ export default function App() {
     try {
       const result = await api.reload();
       setAtlas(result);
-      setBoard(null);
+      setCard(null);
       setNetlist(null);
-      setMode('chassis');
+      setMode('rack');
       setSelected(null);
     } catch (err) {
       setError(errorMessage(err));
@@ -207,20 +214,25 @@ export default function App() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
-      if (mode === 'netlist') goBoard();
-      else if (mode === 'board') goChassis();
+      if (mode === 'die') goCard();
+      else if (mode === 'card') goRack();
     };
 
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [mode, goBoard, goChassis]);
+  }, [mode, goCard, goRack]);
 
   const scene = useMemo(() => {
-    if (mode === 'board' && board) return boardScene(board);
-    if (mode === 'netlist' && netlist) return netlistScene(netlist);
-    if (atlas) return atlasScene(atlas);
+    if (mode === 'card' && card) return cardScene(card);
+    if (mode === 'die' && netlist) return dieScene(netlist);
+    if (atlas) return rackScene(atlas);
     return EMPTY_SCENE;
-  }, [mode, board, netlist, atlas]);
+  }, [mode, card, netlist, atlas]);
+
+  const motherboards = useMemo(() => {
+    if (!atlas) return 0;
+    return new Set(atlas.types.map((type) => `${type.project}::${type.namespace}`)).size;
+  }, [atlas]);
 
   return (
     <div className="shell">
@@ -229,19 +241,19 @@ export default function App() {
           <span className="brand-mark">▚</span>
           <div>
             <div className="brand-name">GHOSTRIG STUDIO</div>
-            <div className="brand-sub">C# PCB IDE · v0.1</div>
+            <div className="brand-sub">C# PCB IDE · v0.2</div>
           </div>
         </div>
 
         <nav className="crumbs">
-          <button type="button" className={`crumb${mode === 'chassis' ? ' is-active' : ''}`} onClick={goChassis}>
-            chassis
+          <button type="button" className={`crumb${mode === 'rack' ? ' is-active' : ''}`} onClick={goRack}>
+            rack
           </button>
-          {board && (
+          {card && (
             <>
               <span className="crumb-sep">/</span>
-              <button type="button" className={`crumb${mode === 'board' ? ' is-active' : ''}`} onClick={goBoard}>
-                {board.name}
+              <button type="button" className={`crumb${mode === 'card' ? ' is-active' : ''}`} onClick={goCard}>
+                {card.name}
               </button>
             </>
           )}
@@ -277,18 +289,18 @@ export default function App() {
         {atlas ? (
           <AtlasTree
             atlas={atlas}
-            board={board}
-            selectedTypeId={board?.id ?? null}
+            card={card}
+            selectedTypeId={card?.id ?? null}
             selectedMember={netlist?.name ?? null}
             filter={filter}
             onFilter={setFilter}
-            onSelectType={(id) => void openType(id)}
+            onSelectType={(id) => void openCard(id)}
             onSelectMember={(member) => void openMember(member)}
           />
         ) : (
           <aside className="rail">
             <div className="rail-head">
-              <div className="rail-title">WORKSPACE</div>
+              <div className="rail-title">RACK</div>
               <div className="rail-sub">{error ? 'load failed' : 'loading…'}</div>
             </div>
           </aside>
@@ -302,10 +314,10 @@ export default function App() {
           <Inspector
             mode={mode}
             atlas={atlas}
-            board={board}
+            card={card}
             netlist={netlist}
             selected={selected}
-            onOpenType={(id) => void openType(id)}
+            onOpenType={(id) => void openCard(id)}
             onOpenMember={(member) => void openMember(member)}
             onOpenFault={openFault}
           />
@@ -342,8 +354,8 @@ export default function App() {
         <div className="status-metrics">
           {atlas && (
             <>
-              <span>{atlas.types.length} packages</span>
-              <span>{atlas.edges.length} traces</span>
+              <span>{motherboards} motherboards</span>
+              <span>{atlas.types.length} cards</span>
               <span className={atlas.faults.some((f) => f.severity === 'error') ? 'status-error' : ''}>
                 {atlas.faults.length} faults
               </span>

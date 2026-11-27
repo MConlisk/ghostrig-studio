@@ -1,12 +1,12 @@
 import type { Atlas, Board, Fault, Netlist } from '../types';
-import { SIGNAL_LABELS } from '../scene';
+import { SIGNAL_LABELS, SYMBOL_LABELS, SYMBOL_PREFIX, isMethod, symbolFor } from '../scene';
 
-export type Mode = 'chassis' | 'board' | 'netlist';
+export type Mode = 'rack' | 'card' | 'die';
 
 interface Props {
   mode: Mode;
   atlas: Atlas | null;
-  board: Board | null;
+  card: Board | null;
   netlist: Netlist | null;
   selected: string | null;
   onOpenType: (id: string) => void;
@@ -50,23 +50,23 @@ function FaultList({ faults, onOpenFault }: { faults: Fault[]; onOpenFault: (fau
 export function Inspector({
   mode,
   atlas,
-  board,
+  card,
   netlist,
   selected,
   onOpenType,
   onOpenMember,
   onOpenFault
 }: Props) {
-  const faults = mode === 'netlist' && netlist ? netlist.faults : mode === 'board' && board ? board.faults : atlas?.faults ?? [];
+  const faults = mode === 'die' && netlist ? netlist.faults : mode === 'card' && card ? card.faults : atlas?.faults ?? [];
   const selectedBlock = netlist?.nodes.find((node) => node.id === selected);
-  const selectedPin = board?.pins.find((pin) => pin.id === selected);
+  const selectedPart = card?.pins.find((pin) => pin.id === selected);
   const selectedType = atlas?.types.find((type) => type.id === selected);
 
   return (
     <div className="inspector">
-      {mode === 'netlist' && netlist && (
+      {mode === 'die' && netlist && (
         <>
-          <div className="panel-title">NETLIST</div>
+          <div className="panel-title">IC · METHOD</div>
           <div className="sig">{netlist.signature}</div>
           <div className="kv">
             <span>file</span>
@@ -128,49 +128,59 @@ export function Inspector({
         </>
       )}
 
-      {mode === 'board' && board && (
+      {mode === 'card' && card && (
         <>
-          <div className="panel-title">BOARD</div>
+          <div className="panel-title">PCI CARD · CLASS</div>
           <div className="sig">
-            {board.kind} {board.namespace}.{board.name}
+            {card.kind} {card.namespace}.{card.name}
           </div>
-          <p className="note">{board.summary}</p>
+          <p className="note">{card.summary}</p>
           <div className="kv">
             <span>source</span>
             <b>
-              {board.file}:{board.line}
+              {card.file}:{card.line}
             </b>
           </div>
           <div className="kv">
-            <span>pads</span>
+            <span>population</span>
             <b>
-              {board.pins.length} · {board.traces.length} internal traces
+              {card.pins.filter((pin) => isMethod(pin.memberKind)).length} IC ·{' '}
+              {card.pins.filter((pin) => !isMethod(pin.memberKind)).length} components
             </b>
           </div>
+          <div className="kv">
+            <span>routing</span>
+            <b>{card.traces.length} internal traces</b>
+          </div>
 
-          <div className="panel-title">PADS</div>
+          <div className="panel-title">POPULATION</div>
           <div className="pad-list">
-            {board.pins.map((pin) => (
-              <button
-                type="button"
-                key={pin.id}
-                className={`pad-row${selectedPin?.id === pin.id ? ' is-active' : ''}`}
-                onClick={() => onOpenMember(pin.name)}
-              >
-                <span className={`signal-dot signal-${pin.signal}`} />
-                <span className="pad-name">{pin.name}</span>
-                <span className="pad-signal">{SIGNAL_LABELS[pin.signal]}</span>
-                <span className="pad-type">{pin.typeName}</span>
-                <span className="pad-line">{pin.line}</span>
-              </button>
-            ))}
+            {card.pins.map((pin) => {
+              const method = isMethod(pin.memberKind);
+              const symbol = symbolFor(pin.memberKind, pin.signal);
+              return (
+                <button
+                  type="button"
+                  key={pin.id}
+                  className={`pad-row${selectedPart?.id === pin.id ? ' is-active' : ''}`}
+                  onClick={() => onOpenMember(pin.name)}
+                  title={method ? 'Open die view' : `${SYMBOL_LABELS[symbol]} · ${pin.typeName}`}
+                >
+                  <span className={`signal-dot signal-${pin.signal}`} />
+                  <span className="pad-name">{pin.name}</span>
+                  <span className="pad-signal">{method ? 'IC' : SYMBOL_PREFIX[symbol]}</span>
+                  <span className="pad-type">{pin.typeName}</span>
+                  <span className="pad-line">{pin.line}</span>
+                </button>
+              );
+            })}
           </div>
         </>
       )}
 
-      {mode === 'chassis' && atlas && (
+      {mode === 'rack' && atlas && (
         <>
-          <div className="panel-title">CHASSIS</div>
+          <div className="panel-title">RACK</div>
           <div className="sig">{atlas.workspaceName}</div>
           <div className="kv">
             <span>target</span>
@@ -191,7 +201,7 @@ export function Inspector({
 
           {selectedType ? (
             <>
-              <div className="panel-title">SELECTED</div>
+              <div className="panel-title">SELECTED CARD</div>
               <div className="sig">
                 {selectedType.kind} {selectedType.namespace}.{selectedType.name}
               </div>
@@ -203,11 +213,11 @@ export function Inspector({
                 </b>
               </div>
               <button type="button" className="primary-btn" onClick={() => onOpenType(selectedType.id)}>
-                Open board
+                Pull card
               </button>
             </>
           ) : (
-            <div className="empty-note">Select a package, or double-click one on the chassis.</div>
+            <div className="empty-note">Select a card in a slot, or double-click one on a motherboard.</div>
           )}
         </>
       )}
