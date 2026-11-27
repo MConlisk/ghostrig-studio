@@ -1,0 +1,26 @@
+@Driver
+module LegacyGpuDriver;
+
+// LegacyGpuDriver 1.0.5 — same card, one command per MaxDrawBatch
+// triangles instead of one per triangle.
+
+@Budget(2000000)
+public int Present(Triangle[] frame)
+{
+    var drawn = 0;
+
+    while (drawn < frame.Length)
+    {
+        var count = frame.Length - drawn;
+
+        if (count > Hardware.MaxDrawBatch)
+        {
+            count = Hardware.MaxDrawBatch;
+        }
+
+        Hardware.Draw(frame, drawn, count);
+        drawn += count;
+    }
+
+    return drawn;
+}

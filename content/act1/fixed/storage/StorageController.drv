@@ -1,0 +1,71 @@
+@Driver
+module StorageController;
+
+// StorageController 2.2.0 — one DMA block read per cache miss, and the
+// sector stays resident. Tags are stored as lba + 1 so that a zeroed
+// cache reads as empty.
+
+const int SectorBytes = 512;
+const int CacheLines = 32;
+
+@Persist
+var cacheTag = new int[CacheLines];
+@Persist
+var cacheStamp = new int[CacheLines];
+@Persist
+var cacheData = new byte[CacheLines * SectorBytes];
+@Persist
+var tick = 0;
+
+@Budget(2000000)
+public int ReadSector(int lba, byte[] buffer)
+{
+    var slot = Find(lba + 1);
+
+    if (slot < 0)
+    {
+        slot = Victim();
+        Hardware.ReadSector(lba, cacheData, slot * SectorBytes, TransferMode.DMA);
+        cacheTag[slot] = lba + 1;
+    }
+
+    tick += 1;
+    cacheStamp[slot] = tick;
+
+    var base = slot * SectorBytes;
+
+    for (var i = 0; i < buffer.Length; i++)
+    {
+        buffer[i] = cacheData[base + i];
+    }
+
+    return buffer.Length;
+}
+
+private int Find(int tag)
+{
+    for (var i = 0; i < CacheLines; i++)
+    {
+        if (cacheTag[i] == tag)
+        {
+            return i;
+        }
+    }
+
+    return -1;
+}
+
+private int Victim()
+{
+    var oldest = 0;
+
+    for (var i = 1; i < CacheLines; i++)
+    {
+        if (cacheStamp[i] < cacheStamp[oldest])
+        {
+            oldest = i;
+        }
+    }
+
+    return oldest;
+}

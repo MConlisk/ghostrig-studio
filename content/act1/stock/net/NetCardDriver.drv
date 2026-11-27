@@ -1,0 +1,16 @@
+@Driver
+module NetCardDriver;
+
+// NetCardDriver 1.0.4-stock — Kestrel OM-1.
+// One bus command and one interrupt per packet.
+
+@Budget(2000000)
+public int SendQueue(Packet[] queue)
+{
+    for (var i = 0; i < queue.Length; i++)
+    {
+        Hardware.SendPacket(queue[i]);
+    }
+
+    return queue.Length;
+}

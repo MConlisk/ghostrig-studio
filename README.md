@@ -98,7 +98,8 @@ info    GHOST1002  NetCardDevice.cs:53  Open pin: parameter 'slot' of 'DescribeT
 | `src/GhostRig.Cli` | `ghostrig` command: atlas / board / netlist / diagnostics / build. |
 | `web` | React + TypeScript IDE: three.js 3D renderer (`Scene3D`), scene grammar (`scene.ts`), tree, inspector, Monaco source pane. |
 | `samples/GhostRig.Sample.NetCard` | The Act I netcard puzzle as real C#. |
-| `docs` | Architecture, the C#-to-PCB mapping, and the roadmap. |
+| `docs` | Architecture, the C#-to-PCB mapping, the specification reconciliation, and the roadmap with its per-section plans. |
+| `content/act1` | The Act I CScript drivers: stock and fixed builds of the three hardware fixes. |
 
 ## Design notes
 
@@ -112,7 +113,7 @@ See [docs/architecture.md](docs/architecture.md) for the pipeline and [docs/csha
 
 ## Roadmap
 
-v0.3 is a read-only semantic explorer. The path to a full C# IDE — editable buffers with live diagnostics, a DAP debugger where breakpoints are probe pads and stack frames are lit traces, real metering via instrumented IL, and the CScript bridge — is in [docs/roadmap.md](docs/roadmap.md).
+v0.3 is a read-only semantic explorer. The project roadmap — the Act I slice, the sections that build it, then the path to a full C# IDE: editable buffers with live diagnostics, a DAP debugger where breakpoints are probe pads and stack frames are lit traces, real metering via instrumented IL, and the CScript bridge — is in [docs/roadmap.md](docs/roadmap.md). Each section gets its own roadmap in [docs/roadmaps](docs/roadmaps) before work on it starts, recording what is checked and what is not.
 
 ## License
 

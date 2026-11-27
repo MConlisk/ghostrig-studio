@@ -1,0 +1,20 @@
+@Driver
+module StorageController;
+
+// StorageController 2.1.0-stock — Cryo-class array, 512-byte sectors.
+// One CPU-mode byte transfer per byte, and the sector cache is flushed
+// after every transfer.
+
+@Budget(2000000)
+public int ReadSector(int lba, byte[] buffer)
+{
+    var offset = lba * 512;
+
+    for (var i = 0; i < buffer.Length; i++)
+    {
+        buffer[i] = Hardware.ReadByte(offset + i, TransferMode.CPU);
+        Hardware.FlushCache();
+    }
+
+    return buffer.Length;
+}

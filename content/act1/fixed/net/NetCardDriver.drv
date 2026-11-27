@@ -1,0 +1,26 @@
+@Driver
+module NetCardDriver;
+
+// NetCardDriver 1.0.5 — fills the card's ring in MaxBatch chunks, so the
+// queue costs one command per batch instead of one per packet.
+
+@Budget(2000000)
+public int SendQueue(Packet[] queue)
+{
+    var sent = 0;
+
+    while (sent < queue.Length)
+    {
+        var count = queue.Length - sent;
+
+        if (count > Hardware.MaxBatch)
+        {
+            count = Hardware.MaxBatch;
+        }
+
+        Hardware.SendPacketBatch(queue, sent, count);
+        sent += count;
+    }
+
+    return sent;
+}

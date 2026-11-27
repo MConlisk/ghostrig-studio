@@ -1,0 +1,16 @@
+@Driver
+module LegacyGpuDriver;
+
+// LegacyGpuDriver 1.0.4-stock — Kestrel-class rasteriser.
+// One bus command and one interrupt per triangle.
+
+@Budget(2000000)
+public int Present(Triangle[] frame)
+{
+    for (var i = 0; i < frame.Length; i++)
+    {
+        Hardware.DrawSingle(frame[i]);
+    }
+
+    return frame.Length;
+}
