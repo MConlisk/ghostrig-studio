@@ -1,6 +1,6 @@
 # Section roadmap — Act I driver content
 
-Section 2 of the [project roadmap](../roadmap.md). Written before the work started, and kept as the record of what was actually checked.
+Phase 1 content of the [project roadmap](../roadmap.md) — the input to the machine's boot. Written before the work started, and kept as the record of what was actually checked.
 
 ## Why this section exists
 
@@ -55,13 +55,15 @@ Where Doc 7 §11 would have fixed the exact `Hardware.*` surface names, the sign
 - [x] No `await`, clock read or file I/O anywhere in the six.
 - [x] The stock drivers reproduce the documented flaw, and the fixed drivers implement the documented fix, beat by beat.
 - [x] Storage LRU state survives the hot-swap via `@Persist`; tags offset by one so an empty cache cannot hit sector 0.
+- [x] Compile: all six parse and install through `web/src/cscript` (`cd web && npm run boot`, exit 0).
+- [x] Execute: each pair runs against the same workload, the stock build misses its target and the fixed build meets it — numbers in [`phase1-hardware.md`](phase1-hardware.md).
 
 ## Not checked
 
-- [ ] **Compilation.** No CScript compiler exists in this repository (`src/GhostRig.CScript` is absent). The files have never been parsed by a real front-end.
-- [ ] **Execution and budget.** No VM, so `@Budget(2000000)` is asserted, not measured, and the acceptance test — *a correct driver completes the scan; the stock driver does not* — has not been run.
 - [ ] **Doc 7 §11 conformance.** The `Hardware` surface and the `TransferMode` / telemetry names are invented within the documented style. If §11 differs, all six files need a mechanical rename pass.
-- [ ] **Consumption by the application.** Nothing in `src/` or `web/` reads `content/`; the drivers are inert content until the section 4 spike.
+- [ ] **The specified implementation.** These files run on the front end and interpreter in `web/src/cscript`, which is built to Doc 7 §8.4–§8.7 but is not the implementation §13 describes. Per-instruction bytecode, copy-on-write snapshots and the published cost table are not reproduced.
+- [ ] **Hot-swap carry-over.** The storage driver's `@Persist` cache is the reason its fix is worth making mid-run; `ModuleHost` carries it, but no run has swapped a module and compared the cache before and after.
+- [ ] **On the board.** The boot harness reads `content/`; the 3D view does not show these drivers yet (phase 1, step 1.7).
 
 ## Done test
 

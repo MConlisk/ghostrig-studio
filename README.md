@@ -60,6 +60,12 @@ dotnet run --project src/GhostRig.Server     # http://localhost:3000
 GHOSTRIG_WORKSPACE=/path/to/YourSolution.sln dotnet run --project src/GhostRig.Server
 ```
 
+Boot the machine (headless):
+
+```bash
+cd web && npm run boot     # POST log, then stock vs fixed profiler; exit 1 if the behaviour drifts
+```
+
 Front-end development:
 
 ```bash
@@ -98,6 +104,8 @@ info    GHOST1002  NetCardDevice.cs:53  Open pin: parameter 'slot' of 'DescribeT
 | `src/GhostRig.Cli` | `ghostrig` command: atlas / board / netlist / diagnostics / build. |
 | `web` | React + TypeScript IDE: three.js 3D renderer (`Scene3D`), scene grammar (`scene.ts`), tree, inspector, Monaco source pane. |
 | `samples/GhostRig.Sample.NetCard` | The Act I netcard puzzle as real C#. |
+| `web/src/cscript` | The CScript front end and runtime: tokenizer, parser, interpreter, step budget, hot-swap. |
+| `web/src/hw` | The rig: sockets, parts, capability pins, simulated GPU/NIC/storage, BIOS, workloads. |
 | `docs` | Architecture, the C#-to-PCB mapping, the specification reconciliation, and the roadmap with its per-section plans. |
 | `content/act1` | The Act I CScript drivers: stock and fixed builds of the three hardware fixes. |
 
@@ -113,7 +121,13 @@ See [docs/architecture.md](docs/architecture.md) for the pipeline and [docs/csha
 
 ## Roadmap
 
-v0.3 is a read-only semantic explorer. The project roadmap — the Act I slice, the sections that build it, then the path to a full C# IDE: editable buffers with live diagnostics, a DAP debugger where breakpoints are probe pads and stack frames are lit traces, real metering via instrumented IL, and the CScript bridge — is in [docs/roadmap.md](docs/roadmap.md). Each section gets its own roadmap in [docs/roadmaps](docs/roadmaps) before work on it starts, recording what is checked and what is not.
+v0.3 is a read-only semantic explorer, and it stays one. The game is being built beneath it in six phases — **hardware, OS, libraries, apps, pages, story** — tracked in [docs/roadmap.md](docs/roadmap.md). Each phase gets its own roadmap in [docs/roadmaps](docs/roadmaps) before work on it starts, recording what is checked and what is not.
+
+Phase 1 is the machine: a CScript front end and runtime (`web/src/cscript`), a simulated rig with a real cycle model (`web/src/hw`), and a BIOS that POSTs it and loads each part's driver from `content/act1`.
+
+```bash
+cd web && npm run boot     # BIOS POST, then the stock and fixed profiler
+```
 
 ## License
 

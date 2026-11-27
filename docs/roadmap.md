@@ -1,13 +1,15 @@
 # Roadmap
 
-The project roadmap, plus one roadmap per section. Status here is evidence-based: an item is **checked** only when something was run or read to confirm it. Anything written but unverified, or waiting on a document that is not in this repository, stays **not checked**.
+The project is built in six phases, in this order: **hardware → operating system → libraries → applications → pages → story**. The story is written last, against a machine that already runs, because every beat in it is a thing the player does to a working rig.
+
+Status here is evidence-based: an item is **checked** only when something was run or read to confirm it. Anything written but unverified stays **not checked**.
 
 ## How this file works
 
-- Every section below is one unit of work with a fixed scope and a single done test.
-- **Before starting a section, write its roadmap** in [`docs/roadmaps/`](roadmaps/) — the sub-steps, what "checked" will mean for each one, and what is out of scope. Add it to the index below. Then do the work against it.
-- When the section is done, its items are marked here too. The section roadmap is the detail; this file is the index.
-- Status words used throughout:
+- Each phase is one unit of work with a fixed scope and a single done test.
+- **Before starting a phase, write its roadmap** in [`docs/roadmaps/`](roadmaps/) — sub-steps, what "checked" will mean for each, what is out of scope. Add it to the index. Then work against it.
+- The phase roadmap is the detail; this file is the index and the state.
+- Status words:
   - **Checked** — verified by running the thing, or by reading the committed artefact.
   - **Written, not checked** — the artefact exists; verification is blocked or not yet possible.
   - **Not started** — nothing done.
@@ -15,126 +17,133 @@ The project roadmap, plus one roadmap per section. Status here is evidence-based
 
 ## Index
 
-| # | Section | Status | Detail |
+| Phase | What it is | Status | Detail |
 | --- | --- | --- | --- |
-| 1 | Specification reconciliation | Checked | [`spec-reconciled.md`](spec-reconciled.md) |
-| 2 | Act I driver content (`.drv`) | Written, not checked | [`roadmaps/act1-drivers.md`](roadmaps/act1-drivers.md) |
-| 3 | Socket map and IC labelling | Roadmap drafted, not started | [`roadmaps/socket-map.md`](roadmaps/socket-map.md) |
-| 4 | A `.drv` reader spike | Not started | — |
-| 5 | Rig naming | Not started | — |
-| 6 | Editing (the IDE minimum) | Not started | — |
-| 7 | Debugging on the board | Not started | — |
-| 8 | Real cost accounting | Not started | — |
-| 9 | Workspace breadth | Not started | — |
-| 10 | The CScript bridge | Not started | — |
+| 1 | The machine: driver language, rig, BIOS, boot | In progress — 1.1–1.4 checked | [`roadmaps/phase1-hardware.md`](roadmaps/phase1-hardware.md) |
+| 2 | The OS: kernel, startup, shell, terminal, IDE | Not started | — |
+| 3 | The libraries every app and page will use | Not started | — |
+| 4 | The applications | Not started | — |
+| 5 | The pages and the in-world net | Not started | — |
+| 6 | The story | Not started | — |
 
-Sections 1–5 are the path to the playable Act I slice. Sections 6–10 are the v0.3 code-explorer plan and stay valid, but the slice comes first: **v1 is Act I**, and the game loop is hear the symptom → profiler → IDE → fix the driver → hot-swap.
+The Act I driver content (phase 1.1's input) is recorded separately in [`roadmaps/act1-drivers.md`](roadmaps/act1-drivers.md).
 
-## 1. Specification reconciliation — checked
+## Why this order
 
-`spec-reconciled.md` resolves every contradiction between the supplied documents: naming, `.drv`/`.csc`/`.cform` formats, CScript's `module`/attribute grammar, driver synchronicity, the two clocks, the bytecode VM contract, and the Act I beat sheet.
+The previous plan started from the story and worked outward — write the docs, draw the socket map, then the drivers. That put the cart first: nothing in the story is legible until a rig powers on, and every narrative beat is a verb the player performs on working hardware. So:
 
-- [x] Naming authority table (GHOSTRIG, Kael, Wren, Rook, Vex, Silas, the two Vances, Aegis, Pier 44).
-- [x] Format rule: `.drv` drivers, `.csc` apps, `.cform` pages, `@Test` suites.
-- [x] Driver contract recorded: `module Name;` matches the filename, `@Driver`, `@Budget` (500,000 default / 2,000,000 with the attribute), synchronous, no `await`, no clock, no file I/O.
-- [x] Act I beat sheet with the measured symptom and the fix for each of the three beats.
-- [x] Both intra-document anchors resolve; nine sections, consistent heading levels.
-- [ ] Quotes re-verified against the source PDFs and *CScript architecture* — **not checked**: neither file is in this repository.
-- [ ] §8 open questions answered (Document 6, whether the M2/M2b implementation exists elsewhere, interpreter-before-bytecode, pause lock, chassis topology).
+1. **Hardware first**, because the driver contract is the floor everything else stands on. If a driver cannot be compiled, installed and measured, the IDE has nothing to edit and the profiler has nothing to report.
+2. **The OS second**, because it is the thing that *uses* the hardware. The kernel's system calls have to route through the drivers, or the hardware is a screensaver.
+3. **Libraries before apps**, because apps are mostly composition.
+4. **Apps before pages**, because the pages are read *with* an app.
+5. **Story last**, because dialogue about a NIC that batches its ring is only convincing once the NIC batches its ring.
 
-## 2. Act I driver content — written, not checked
+## Phase 1 — the machine (in progress)
 
-Six CScript drivers, stock and fixed per class, under `content/act1/`. The flaw travels with the part: the driver installed at boot is the flawed one, so the player always has a real diff to read and a reason to open the IDE.
+**Goal:** a rig you can power on. The drivers compile, the BIOS enumerates what is seated, POST loads each part's option ROM, boot hands off, and the three documented symptoms fall out of the command model rather than being asserted.
 
-| Beat | Stock flaw | Fix |
-| --- | --- | --- |
-| 1 — desktop at 24 FPS, GPU at 15% | `LegacyGpuDriver`: one `DrawSingle` call per triangle | batch by `Hardware.MaxDrawBatch` through `Hardware.Draw` |
-| 3 — 31% command efficiency, slow probes | `NetCardDriver`: one `SendPacket` per message | `SendPacketBatch` in chunks of `Hardware.MaxBatch` |
-| 4 — disk thrashing, cache efficiency 0% | `StorageController`: 512 `TransferMode.CPU` byte reads per sector, cache flushed after every read | one `TransferMode.DMA` block read per miss, no per-read flush, 32-line LRU |
+**Done test:** `npm run boot` in `web/` exits 0 — both builds boot, each stock driver misses its target, each fixed driver meets it — and the numbers reproduce the story's readouts.
 
-- [x] Six files exist with `module Name;` matching the filename stem in both variants.
-- [x] Braces balance; exactly one `@Driver` and one `@Budget(2000000)` in each file.
-- [x] Stock and fixed file of a pair declare the same module, so the swap is a drop-in.
-- [x] No `await`, clock read or file I/O in any driver — the flaws are structural.
-- [ ] Compiles — **not checked**: this repository has no CScript compiler.
-- [ ] Meets the acceptance test (correct driver completes the scan, stock driver does not) — **not checked**: no VM, so the budget and cycle figures are unmeasured.
-- [ ] Hardware surface and `Std` names conform to Doc 7 §11 — **not checked**: the document is not in this repository; the signatures are invented from the story and the sample's accounting.
-- [ ] Read by the application — **not checked**: nothing in `src/` or `web/` reads `content/` yet; that is section 4.
+### What is checked
 
-Full detail: [`roadmaps/act1-drivers.md`](roadmaps/act1-drivers.md).
+`web/src/cscript/` is a real front end and runtime for the language the drivers are written in: tokenizer, parser with `CSC####` diagnostics, 64-bit wrapping `int`, `@Budget` step metering, `@Persist` module globals, and a host-object boundary where `Hardware.*` is a set of measured commands. `web/src/hw/` is the rig: subsystems, sockets, seated parts with capability pins, and simulated GPU, NIC and storage devices with a cycle model.
 
-## 3. Socket map and IC labelling — roadmap drafted, not started
+- [x] All six shipped drivers parse and install (`node tools/boot.mjs`, exit 0).
+- [x] `module Name;` is enforced against the filename (`CSC0200`); `.drv` without `@Driver` is rejected (`CSC0201`).
+- [x] `@Budget(2000000)` is read and enforced; an entry point over budget raises `CSC0400`.
+- [x] `tsc --noEmit` and `vite build` pass with the new modules.
+- [x] The BIOS POST enumerates sockets and parts, runs a bus link test, and loads `/sys/drivers/<class>/<module>.drv` per part.
+- [x] A part with no driver is reported as inert; an empty socket is reported as empty; a driver that fails to compile halts POST.
 
-Seat parts by subsystem with visible designators so the player can find the NIC at a glance. `scene.ts` and `Scene3D.tsx` only; no behaviour changes.
+### The numbers, from the boot harness
 
-Plan: [`roadmaps/socket-map.md`](roadmaps/socket-map.md). It is a draft for discussion — the open questions there (chassis topology, bands versus boards, whether `PCI` survives as a slot label) come before any code.
+| Beat | Workload | Stock | Fixed |
+| --- | --- | --- | --- |
+| Desktop | 3,000-triangle frame | 23.7 FPS, GPU 16.4%, 3,000 commands | 60.0 FPS (vblank cap), GPU 92.5%, 47 commands |
+| Port scan | 65,536 probes, 500 ms deadline | 771 ms, payload share 6.2%, 65,536 commands | 97 ms, payload share 49.8%, 8,192 commands |
+| Dictionary | 4 GiB table, 2,000,000 probes (sampled 256) | 4.6 h, cache efficiency 0%, 262,144 byte reads | 5.0 min, cache efficiency 48.4%, 264 sector fetches |
 
-- [ ] Subsystem grouping on the board (compute, graphics, network, storage, audio, io, logic).
-- [ ] Designators drawn on the silkscreen, stable across reloads.
-- [ ] Reuse the existing PCI-slot maths — sockets and seating are the same layout.
+The model is **calibrated to the story's readouts**, not measured from silicon: 130 MHz, 450-cycle arbitration, 64-cycle command word, 1,000-cycle interrupt, 300-cycle triangle. That calibration is a decision recorded here, not a physical fact.
 
-## 4. A `.drv` reader spike — not started
+### Steps
 
-Parse one Act I driver into the existing `BoardModel` shape: proof that the language projects onto pins and traces without Roslyn. The `SendQueue` batch fix from Doc 7 §16.1 is the natural candidate, since it is the same fix as beat 3.
+- [x] **1.1 Front end** — lexer, parser, AST, `CSC####` diagnostics, `module`/attribute grammar.
+- [x] **1.2 Runtime** — values, scopes, control flow, 64-bit ints, per-entry-point budget, module installation.
+- [x] **1.3 Devices** — capability pins, command costs, deterministic sector contents, telemetry the profiler can read.
+- [x] **1.4 BIOS** — POST, bus link test, option ROM loading, rejection of a part whose driver will not compile.
+- [ ] **1.5 Boot sequence** — BIOS prints the hand-off; there is no kernel to hand off to yet, so the sequence stops there.
+- [ ] **1.6 Hot-swap** — `ModuleHost.install` carries `@Persist` state across a replacement; no run has swapped a module yet, so the carry-over is **written, not checked**.
+- [ ] **1.7 The board in 3D** — project the rig onto the existing scene grammar (rig → plate, subsystem → zone, socket → slot, part → card, capability → pin), and draw the POST log on the boot screen. **Not started.** This is the visual half of the phase.
+- [ ] **1.8 The authoring loop** — edit a driver, recompile, hot-swap, re-measure, without reloading. **Not started**; it belongs with the IDE in phase 2, but the runtime already supports it.
 
-- [ ] Minimal `.drv` front-end: module header, attributes, declarations, call sites.
-- [ ] Commands become traces, hardware surfaces become pins.
-- [ ] Render one real driver card; no editing yet.
+### Out of scope for phase 1
 
-## 5. Rig naming — not started
+The kernel, the shell, apps, pages and any story. A phase 1 machine boots to a hand-off line and stops.
 
-First-run prompt for the rig name, stored, threaded through every "My Rig" label. "GHOSTRIG" is the OS; the rig is the player's.
+## Phase 2 — the OS
 
-- [ ] Prompt on first start, with a fallback if skipped.
-- [ ] Persist and reload the name.
-- [ ] Replace every hard-coded "My Rig" string.
+**Goal:** GHOSTRIG itself. A kernel that owns the clock and the module loader, a startup path, a shell and terminal, and the CScript IDE — with the hardware load-bearing: every system call that touches a device goes through that device's driver.
 
-## 6. Editing (the IDE minimum) — not started
+- [ ] 2.1 Kernel: scheduler and step clock, system calls, module loading, panic screen.
+- [ ] 2.2 Startup: `/boot/kernel`, mounts (`/sys`, `/fs`), init, first prompt.
+- [ ] 2.3 Shell and terminal: `ls`, `cat`, `run`, `profile`, `drivers`, `mount`. `cat` reads through `StorageController`, so the stock storage driver makes it visibly slow — the OS is where the flaw starts to hurt.
+- [ ] 2.4 CScript IDE: Monaco over the real compiler, `CSC####` diagnostics, step meter, pause clock, compile-and-hot-swap.
+- [ ] 2.5 Rig naming: first-run prompt, stored, threaded through "My Rig" labels.
+- [ ] 2.6 Debugging: breakpoints as probe pads, stack frames as lit traces (later in the phase).
 
-- [ ] Writable buffers: `POST /api/document` applies a `TextChange` via `Solution.WithDocumentText`; analysis re-runs on a 300 ms debounce; the board updates as you type.
-- [ ] Live diagnostics mapped to the edited solution, as Monaco squiggles and fault LEDs.
-- [ ] Multi-file edits: rename, extract member, delete dead trace (re-verifying `GHOST1001` before applying).
-- [ ] Go to definition / find references from any pad, reusing `SymbolFinder`.
-- [ ] Workspace picker with a trust prompt before MSBuild evaluation.
+**Done test:** boot to a shell prompt in the browser, `cat` a file, run a driver, edit it in the IDE, hot-swap it, and watch the profiler number change without a reload.
 
-## 7. Debugging on the board — not started
+## Phase 3 — the libraries
 
-- [ ] DAP integration over `vsdbg`/`netcoredbg`, with stopped events pushed to the canvas.
-- [ ] Breakpoints as probe pads; the IC lights when hit.
-- [ ] Stack frames as lit traces; the rest of the board dims.
-- [ ] Live values at pins while stopped.
-- [ ] Step controls mapped to advancing the pulse, with the line highlighted in Monaco.
-- [ ] Netlist stepping from the sequence point.
+The `Std.*` surface apps and pages compile against. Only what an app in phase 4 actually calls gets built.
 
-## 8. Real cost accounting — not started
+- [ ] `Std.Text` (format, parse, diff), `Std.Math`, `Std.Collections` (list, map, ring), `Std.IO` (files through the storage driver), `Std.Net` (sockets through the NIC driver), `Std.Time` (app-level, not available to drivers).
 
-Static estimates are honest but coarse; the prototype's "every step costs" property needs measurement.
+**Done test:** the Act I apps are written entirely against the shipped standard library — no app reaches into `Hardware` directly except the profiler.
 
-- [ ] Instrumented IL via `Mono.Cecil` or a generator, or `EventPipe` sampling.
-- [ ] Published cost tables (allocations, per-call counts).
-- [ ] Card heat map and allocation pressure as trace width.
-- [ ] Regression budgets (`[StepBudget(2_000_000)]`) enforced in CI.
+## Phase 4 — the applications
 
-## 9. Workspace breadth — not started
+- [ ] Profiler (the readout the story quotes), Port Sniffer, dictionary cracker, file/FTP browser, cross-reference sheet.
 
-- [ ] Multi-root workspaces with an LRU of build hosts.
-- [ ] `.slnx` and solution filters; incremental analysis above 250 types instead of skipping dead-trace detection.
-- [ ] First-class "cannot resolve package" fault for NuGet restore failures.
-- [ ] Generated documents and analyzer diagnostics mapped to owning members.
+**Done test:** each app runs from the shell and its numbers match the boot harness for the same workload.
 
-## 10. The CScript bridge — not started
+## Phase 5 — the pages and the net
 
-- [ ] CScript → board: parse `.csc`/`.drv` into the same `BoardModel`/`NetlistModel` so both languages share one canvas.
-- [ ] C# → CScript: lowering for the deterministic subset, surfacing the step meter as the semantic difference.
-- [ ] Cross-language integrity: the `GHOST1001`–`GHOST1003` rules applied identically on both sides.
+- [ ] `.cform` pages, the DNS resolver, `verbena-and-rust.ny56`, the browser, the Portal.
+
+**Done test:** resolving a hostname goes through the resolver, and a page renders from content, not from a table in the client.
+
+## Phase 6 — the story
+
+- [ ] Acts I–IV, the QBN storylets, dialogue, the seven endings, faction reputation, the shop.
+
+**Done test:** Act I plays end to end on the phase 2–5 machine, with no beat that requires a system the machine does not have.
+
+## Superseded plans
+
+Sections 3–10 of the previous roadmap are folded into the phases above and are no longer tracked separately:
+
+| Old section | Now |
+| --- | --- |
+| 3. Socket map and IC labelling | 1.7 (the board in 3D) |
+| 4. A `.drv` reader spike | 1.1 — done differently: a real front end and runtime, not a projection onto Roslyn's model |
+| 5. Rig naming | 2.5 |
+| 6. Editing (IDE minimum) | 2.4 |
+| 7. Debugging on the board | 2.6 |
+| 8. Real cost accounting | 1.3 — the device model is the accounting |
+| 9. Workspace breadth | Dropped |
+| 10. The CScript bridge | Dropped — CScript is the machine's language, not a bridge to it |
+
+The Act I beat sheet and the v1 slice in [`spec-reconciled.md`](spec-reconciled.md) §4 are unchanged. **v1 is still Act I**; only the order in which it gets built has changed.
 
 ## Blocked, not deferred
 
-- **The CScript runtime is not in this repository.** Doc 7 §13 describes a compiler, VM and standard library with `src/Ghostrig.CScript/Stdlib/Std.*.csd` and a root `ROADMAP.md`; neither exists here. Until that implementation is available (or confirmed absent and to be written), nothing in sections 2–5 can be compiled or measured.
-- **Docs 1–5, Doc 7 and *Hacker_Story* are not in this repository.** Every claim inherited from them is recorded in `spec-reconciled.md`; re-verification needs the source files.
+- **Docs 1–5, Doc 7 and *Hacker_Story* are not in this repository.** Every claim inherited from them lives in `spec-reconciled.md`; re-verification needs the source files.
+- **No .NET SDK in this workspace.** The C# server and the Roslyn analysis cannot be built or run here. That is why the machine's runtime is TypeScript in `web/`: it is the only half of the project that can be executed and verified in this environment.
+- **The Doc 7 §13 implementation.** It does not exist in this repository. What is here now is an independent front end and interpreter for the same language, built to the contract in §8.4–§8.7 — not a port of that implementation.
 
 ## Explicit non-goals
 
-- Replacing Visual Studio or Rider for everyday editing. The differentiator is the structural, board-level reading of a codebase.
-- Simulating C# execution in a custom VM. The runtime is the real .NET runtime; only metering is added.
-- Decorative 3D. The board is a diagram with a consistent physical grammar, not an animation.
+- Replacing Visual Studio or Rider for everyday C# work. `src/GhostRig.Analysis` remains a read-only semantic explorer.
+- A second, separate language. CScript is the machine's language; the C# explorer stays as the analysis demo it already is.
+- Decorative 3D. The board is a diagram with a consistent physical grammar.

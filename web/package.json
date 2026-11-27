@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "boot": "node tools/boot.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

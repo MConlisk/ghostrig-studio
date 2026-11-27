@@ -161,11 +161,13 @@ Everything else stands. In particular: the ban on artificial timers in drivers, 
 
 ## 7. What this repository does next
 
-No application changes yet. When the code moves, in this order:
+**Revised 27 November 2026: the machine is built before the story.** The order is now hardware → OS → libraries → apps → pages → story, and [`roadmap.md`](roadmap.md) is authoritative for it.
 
-1. **Socket map and IC labelling.** Seat parts by subsystem with visible designators so a player can find the NIC at a glance. `scene.ts` and `Scene3D.tsx` only; no behaviour changes.
-2. **A `.drv` reader spike.** Parse one Act I driver — the `SendQueue` batch fix from Doc 7 §16.1 is the natural candidate — into the existing `BoardModel` shape. Proof that the language projects onto pins and traces without Roslyn.
-3. **Rig naming.** First-run prompt for the rig name; store it; thread it through every "My Rig" label.
+1. **The machine.** A CScript front end and runtime, a simulated rig with a real cycle model, and a BIOS/boot sequence. Phase 1.
+2. **The OS.** Kernel, startup, shell, terminal and the CScript IDE — with system calls routed through the drivers. Phase 2.
+3. **Libraries, apps, pages, story**, in that order.
+
+§3.5's v1 slice is unchanged: v1 is still Act I. Only the order in which it gets built has changed.
 
 ## 8. Open questions
 
