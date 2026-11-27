@@ -19,7 +19,7 @@ The project roadmap, plus one roadmap per section. Status here is evidence-based
 | --- | --- | --- | --- |
 | 1 | Specification reconciliation | Checked | [`spec-reconciled.md`](spec-reconciled.md) |
 | 2 | Act I driver content (`.drv`) | Written, not checked | [`roadmaps/act1-drivers.md`](roadmaps/act1-drivers.md) |
-| 3 | Socket map and IC labelling | Not started | — |
+| 3 | Socket map and IC labelling | Roadmap drafted, not started | [`roadmaps/socket-map.md`](roadmaps/socket-map.md) |
 | 4 | A `.drv` reader spike | Not started | — |
 | 5 | Rig naming | Not started | — |
 | 6 | Editing (the IDE minimum) | Not started | — |
@@ -63,11 +63,13 @@ Six CScript drivers, stock and fixed per class, under `content/act1/`. The flaw 
 
 Full detail: [`roadmaps/act1-drivers.md`](roadmaps/act1-drivers.md).
 
-## 3. Socket map and IC labelling — not started
+## 3. Socket map and IC labelling — roadmap drafted, not started
 
 Seat parts by subsystem with visible designators so the player can find the NIC at a glance. `scene.ts` and `Scene3D.tsx` only; no behaviour changes.
 
-- [ ] Subsystem grouping on the board (compute, graphics, network, storage, audio).
+Plan: [`roadmaps/socket-map.md`](roadmaps/socket-map.md). It is a draft for discussion — the open questions there (chassis topology, bands versus boards, whether `PCI` survives as a slot label) come before any code.
+
+- [ ] Subsystem grouping on the board (compute, graphics, network, storage, audio, io, logic).
 - [ ] Designators drawn on the silkscreen, stable across reloads.
 - [ ] Reuse the existing PCI-slot maths — sockets and seating are the same layout.
 
