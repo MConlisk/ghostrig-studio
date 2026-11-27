@@ -6,6 +6,9 @@ using GhostRig.Server;
 
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = args });
 
+// One process serves both the API and the built IDE, on the documented port.
+builder.WebHost.UseUrls(Environment.GetEnvironmentVariable("ASPNETCORE_URLS") ?? "http://0.0.0.0:3000");
+
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
     options.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;

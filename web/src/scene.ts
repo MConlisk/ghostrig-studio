@@ -105,6 +105,30 @@ function route(a: Point, b: Point): Point[] {
   ];
 }
 
+function routeVertical(a: Point, b: Point): Point[] {
+  if (Math.abs(b.x - a.x) < 2) {
+    return [a, b];
+  }
+
+  const midY = Math.abs(b.y - a.y) > 130 ? (a.y + b.y) / 2 : Math.max(a.y, b.y) + 46;
+  const sx = Math.sign(b.x - a.x);
+  const dir = Math.sign(b.y - midY) || 1;
+  const c = Math.max(2, Math.min(14, Math.abs(b.x - a.x) / 2, Math.abs(b.y - midY) / 2 || 14));
+
+  return [
+    a,
+    { x: a.x, y: midY - dir * c },
+    { x: a.x + sx * c, y: midY },
+    { x: b.x - sx * c, y: midY },
+    { x: b.x, y: midY + dir * c },
+    b
+  ];
+}
+
+function routeLoopVertical(a: Point, b: Point, channelX: number): Point[] {
+  return [a, { x: a.x + 20, y: a.y + 20 }, { x: channelX, y: a.y + 20 }, { x: channelX, y: b.y + 20 }, { x: b.x + 20, y: b.y + 20 }, b];
+}
+
 function routeBack(a: Point, b: Point): Point[] {
   const midY = Math.max(a.y, b.y) + 54;
   return [a, { x: a.x + 18, y: a.y + 18 }, { x: a.x + 18, y: midY }, { x: b.x - 18, y: midY }, { x: b.x - 18, y: b.y + 18 }, b];
@@ -113,6 +137,12 @@ function routeBack(a: Point, b: Point): Point[] {
 // ---------------------------------------------------------------------------
 // Chassis: every type is an IC, every dependency a copper trace.
 // ---------------------------------------------------------------------------
+function shortNamespace(namespace: string): string {
+  if (!namespace) return 'global';
+  const parts = namespace.split('.');
+  return parts.length <= 2 ? namespace : `…${parts.slice(-2).join('.')}`;
+}
+
 export function atlasScene(atlas: Atlas): Scene {
   const sorted = [...atlas.types].sort(
     (a, b) =>
@@ -161,7 +191,7 @@ export function atlasScene(atlas: Atlas): Scene {
         h: nodeH,
         designator: `U${String(designator++).padStart(2, '0')}`,
         title: type.name,
-        subtitle: `${type.kind} · ${type.namespace || 'global'}`,
+        subtitle: `${type.kind} · ${shortNamespace(type.namespace)}`,
         meta: [`${type.memberCount} pins`, `${type.faultCount} faults`],
         lines: [],
         severity: type.errorCount > 0 ? 'error' : type.faultCount > 0 ? 'warning' : severityRank(faults),
@@ -212,7 +242,7 @@ export function boardScene(board: Board): Scene {
   const nodeH = 82;
   const gapX = 120;
   const gapY = 74;
-  const columns = pins.length > 6 ? 4 : 3;
+  const columns = pins.length > 9 ? 4 : 3;
 
   const nodes: SceneNode[] = [];
   const padByPin = new Map<string, Pad>();
@@ -315,20 +345,22 @@ export function netlistScene(netlist: Netlist): Scene {
     layers.set(depth, bucket);
   }
 
-  const nodeW = 300;
-  const nodeH = 100;
-  const gapX = 120;
-  const gapY = 46;
+  const nodeW = 320;
+  const nodeH = 104;
+  const gapX = 44;
+  const gapY = 76;
+  const maxColumns = Math.max(1, ...Array.from(layers.values(), (bucket) => bucket.length));
 
   const nodes: SceneNode[] = [];
   const center = new Map<string, Point>();
 
+  // Vertical signal flow: depth runs down the panel, siblings sit side by side.
   [...layers.entries()]
     .sort((a, b) => a[0] - b[0])
     .forEach(([depth, bucket]) => {
-      bucket.forEach((block, row) => {
-        const x = depth * (nodeW + gapX);
-        const y = row * (nodeH + gapY);
+      bucket.forEach((block, column) => {
+        const x = column * (nodeW + gapX);
+        const y = depth * (nodeH + gapY);
         const ops = block.operations.slice(0, 2);
         const rest = block.operations.length - ops.length;
 
@@ -345,8 +377,8 @@ export function netlistScene(netlist: Netlist): Scene {
           lines: [...ops.slice(1), rest > 0 ? `+${rest} more op(s)` : ''].filter(Boolean),
           severity: undefined,
           pads: [
-            { id: `${block.id}:in`, x, y: y + nodeH / 2, signal: 'execution', dir: 'in' },
-            { id: `${block.id}:out`, x: x + nodeW, y: y + nodeH / 2, signal: 'execution', dir: 'out' }
+            { id: `${block.id}:in`, x: x + nodeW / 2, y, signal: 'execution', dir: 'in' },
+            { id: `${block.id}:out`, x: x + nodeW / 2, y: y + nodeH, signal: 'execution', dir: 'out' }
           ],
           isEntry: block.isEntry,
           isExit: block.isExit
@@ -357,6 +389,8 @@ export function netlistScene(netlist: Netlist): Scene {
     });
 
   const traces: SceneTrace[] = [];
+  const channelX = maxColumns * (nodeW + gapX) + 24;
+
   for (const block of netlist.nodes) {
     const from = center.get(block.id);
     if (!from) continue;
@@ -365,13 +399,13 @@ export function netlistScene(netlist: Netlist): Scene {
       const to = center.get(edge.target);
       if (!to) continue;
 
-      const a = { x: from.x + nodeW, y: from.y + nodeH / 2 };
-      const b = { x: to.x, y: to.y + nodeH / 2 };
-      const backwards = b.x <= a.x;
+      const a = { x: from.x + nodeW / 2, y: from.y + nodeH };
+      const b = { x: to.x + nodeW / 2, y: to.y };
+      const isLoop = b.y <= a.y + 8;
 
       traces.push({
         id: `${block.id}>${edge.target}:${edge.label}`,
-        points: backwards ? routeBack(a, b) : route(a, b),
+        points: isLoop ? routeLoopVertical(a, b, channelX) : routeVertical(a, b),
         signal: edge.label === 'exit' ? 'void' : edge.label === 'false' ? 'boolean' : 'execution',
         fromId: block.id,
         toId: edge.target,

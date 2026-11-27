@@ -358,6 +358,8 @@ export function PcbCanvas({ scene, selected, onSelect, onOpen }: Props) {
     | null
   >(null);
 
+  const fitRef = useRef<() => void>(() => {});
+
   const fit = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -366,9 +368,11 @@ export function PcbCanvas({ scene, selected, onSelect, onOpen }: Props) {
     const h = sizeRef.current.h || canvas.clientHeight || 800;
     // Never fit to a zero-sized stage, and never shrink past the point where
     // silkscreen text stops being readable — panning beats illegible type.
-    const k = Math.max(0.55, Math.min(w / b.w, h / b.h, 1.15));
+    const k = Math.max(0.45, Math.min(w / b.w, h / b.h, 1.15));
     setView({ x: (w - b.w * k) / 2 - b.x * k, y: (h - b.h * k) / 2 - b.y * k, k });
   }, [scene]);
+
+  fitRef.current = fit;
 
   useEffect(() => {
     fit();
@@ -383,11 +387,18 @@ export function PcbCanvas({ scene, selected, onSelect, onOpen }: Props) {
     const resize = () => {
       const rect = wrap.getBoundingClientRect();
       const dpr = window.devicePixelRatio || 1;
+      const changed = sizeRef.current.w !== rect.width || sizeRef.current.h !== rect.height;
       sizeRef.current = { w: rect.width, h: rect.height };
       canvas.width = Math.max(1, Math.floor(rect.width * dpr));
       canvas.height = Math.max(1, Math.floor(rect.height * dpr));
       canvas.style.width = `${rect.width}px`;
       canvas.style.height = `${rect.height}px`;
+
+      // The first fit happens before the stage is measured; refit once a real
+      // size is known so the board is never framed against a zero-size canvas.
+      if (changed && rect.width > 0 && rect.height > 0) {
+        fitRef.current();
+      }
     };
 
     resize();
