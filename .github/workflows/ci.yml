@@ -1,0 +1,37 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build .NET solution
+        run: dotnet build GhostRig.sln -warnaserror
+
+      - name: Build web IDE
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Analyze the sample workspace
+        run: dotnet run --project src/GhostRig.Cli --no-build -- atlas
+
+      - name: Verify the netlist builder
+        run: dotnet run --project src/GhostRig.Cli --no-build -- netlist PacketDriver SendQueue

@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <RootNamespace>GhostRig.Server</RootNamespace>
+    <AssemblyName>GhostRig.Server</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\GhostRig.Analysis\GhostRig.Analysis.csproj" />
+  </ItemGroup>
+</Project>

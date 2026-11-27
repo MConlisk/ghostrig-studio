@@ -1,0 +1,22 @@
+# .NET build output
+bin/
+obj/
+*.user
+*.suo
+.vs/
+*.nupkg
+
+# Frontend
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+
+# Tooling / OS
+.DS_Store
+Thumbs.db
+.idea/
+
+# Logs and local workspace state
+*.log
+.ghostrig/
