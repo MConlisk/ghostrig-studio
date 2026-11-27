@@ -28,6 +28,8 @@ Status here is evidence-based: an item is **checked** only when something was ru
 
 The Act I driver content (phase 1.1's input) is recorded separately in [`roadmaps/act1-drivers.md`](roadmaps/act1-drivers.md).
 
+**The restart is briefed in [`restart-brief.md`](restart-brief.md)** — the C# + MonoGame + data-oriented build: settled decisions, the content and numbers worth carrying, the project layout, the gates that run without a window, and the traps. Read it before the first commit of the rebuild.
+
 ## Why this order
 
 The previous plan started from the story and worked outward — write the docs, draw the socket map, then the drivers. That put the cart first: nothing in the story is legible until a rig powers on, and every narrative beat is a verb the player performs on working hardware. So:
