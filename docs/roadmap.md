@@ -76,7 +76,7 @@ The model is **calibrated to the story's readouts**, not measured from silicon: 
 - [x] **1.4 BIOS** — POST, bus link test, option ROM loading, rejection of a part whose driver will not compile.
 - [ ] **1.5 Boot sequence** — BIOS prints the hand-off; there is no kernel to hand off to yet, so the sequence stops there.
 - [x] **1.6 Hot-swap** — `ModuleHost.install` carries `@Persist` state across a replacement; `npm run swap` proves it and runs a control without `@Persist` that must start cold.
-- [x] **1.7 The board in 3D** — `rigScene` projects the rig onto the scene grammar (rig → plate, subsystem → zone, socket → bay, part → card, capability → pin) and the POST log is drawn on the boot screen. The boot harness asserts the projection on every run.
+- [x] **1.7 The board in 3D** — `rigScene` projects the rig onto the scene grammar (rig → plate, subsystem → zone, socket → bay, part → card, capability → pin) and the POST log is drawn on the boot screen. The boot harness asserts the projection on every run, and the board has been read on screen: the frame fits the board, each bay carries its designator, part and driver state, and the empty audio bay reads `SND1 EMPTY`.
 - [ ] **1.8 The authoring loop** — edit a driver, recompile, hot-swap, re-measure, without reloading. **Not started**; it belongs with the IDE in phase 2, but the runtime already supports it.
 
 ### Out of scope for phase 1

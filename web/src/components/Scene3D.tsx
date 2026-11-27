@@ -81,16 +81,21 @@ function drawLabel(lines: LabelLine[]): { canvas: HTMLCanvasElement; width: numb
   return { canvas, width: width + pad * 2, height: height + pad };
 }
 
-function makeLabel(lines: LabelLine[], unit = 0.55): THREE.Sprite {
+function makeLabel(lines: LabelLine[], unit = 0.55, fit?: { w: number; h: number }): THREE.Sprite {
   const { canvas, width, height } = drawLabel(lines);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+
+  // On the rig, a label is sized to its socket: as large as the footprint
+  // allows, so the text stays inside the bay it belongs to and never collides
+  // with the label of the socket next to it.
+  const scale = fit ? Math.min(unit, fit.w / width, fit.h / height) : unit;
 
   const sprite = new THREE.Sprite(
     new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false, depthTest: false })
   );
   sprite.renderOrder = 12;
-  sprite.scale.set(width * unit, height * unit, 1);
+  sprite.scale.set(width * scale, height * scale, 1);
   return sprite;
 }
 
@@ -177,7 +182,7 @@ function zoneTexture(zone: Zone): THREE.Texture {
 
   ctx.strokeStyle = hexToRgba(status, 0.85);
   ctx.lineWidth = 2;
-  const tick = 18;
+  const tick = 26;
   for (const [x, y, sx, sy] of [
     [1, 1, 1, 1],
     [w - 1, 1, -1, 1],
@@ -191,19 +196,29 @@ function zoneTexture(zone: Zone): THREE.Texture {
     ctx.stroke();
   }
 
+  // The canvas maps 1:1 onto the board, so these are board units: the band is
+  // large, and a 17-unit title would be a hairline once the board is framed.
+  // Label, caption and verdict share one line in the band's top strip, because
+  // a second line would sit behind the cards standing in the band below it.
+  const baseline = 44;
   ctx.textBaseline = 'alphabetic';
-  ctx.font = '600 17px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.font = '600 34px ui-monospace, SFMono-Regular, Menlo, monospace';
   ctx.fillStyle = status;
-  ctx.fillText(zone.label, 14, 30);
+  ctx.fillText(zone.label, 18, baseline);
 
-  ctx.font = '400 12px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillStyle = '#8fae9c';
-  ctx.fillText(zone.caption, 14, 48);
-
+  const labelW = ctx.measureText(zone.label).width;
   const verdict = zone.status === 'fault' ? 'FAULT' : zone.status === 'empty' ? 'EMPTY' : 'OK';
-  ctx.font = '600 11px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.font = '600 20px ui-monospace, SFMono-Regular, Menlo, monospace';
+  const verdictW = ctx.measureText(verdict).width;
   ctx.fillStyle = hexToRgba(status, 0.8);
-  ctx.fillText(verdict, w - 14 - ctx.measureText(verdict).width, 30);
+  ctx.fillText(verdict, w - 18 - verdictW, baseline);
+
+  ctx.font = '400 17px ui-monospace, SFMono-Regular, Menlo, monospace';
+  ctx.fillStyle = '#9dbcab';
+  const captionX = 18 + labelW + 16;
+  if (captionX + ctx.measureText(zone.caption).width < w - 18 - verdictW - 14) {
+    ctx.fillText(zone.caption, captionX, baseline - 2);
+  }
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -414,6 +429,7 @@ function buildFlat(scene: Scene, grid: THREE.Texture): BuiltScene {
   const depth = plate.kind === 'die' ? 10 : 7;
   const isDie = plate.kind === 'die';
   const isBoard = plate.kind === 'motherboard';
+  const onRig = scene.kind === 'rig';
 
   const board = box(
     plate.w,
@@ -493,16 +509,27 @@ function buildFlat(scene: Scene, grid: THREE.Texture): BuiltScene {
   }
 
   const plateLabel = makeSilk(
-    [
-      { text: plate.designator, size: 15, color: COLOR.goldText, weight: 600 },
-      { text: plate.title, size: 32, color: COLOR.silk, weight: 600 },
-      { text: plate.subtitle, size: 17, color: COLOR.dim }
-    ],
-    0.62
+    onRig
+      ? [
+          { text: plate.designator, size: 24, color: COLOR.goldText, weight: 600 },
+          { text: plate.title, size: 38, color: COLOR.silk, weight: 600 }
+        ]
+      : [
+          { text: plate.designator, size: 15, color: COLOR.goldText, weight: 600 },
+          { text: plate.title, size: 32, color: COLOR.silk, weight: 600 },
+          { text: plate.subtitle, size: 17, color: COLOR.dim }
+        ],
+    // The rig's title sits in the board's top margin, where there is room for it
+    // to be read at the zoom the whole board is framed at.
+    onRig ? 1.05 : 0.62
   );
   const silkW = (plateLabel.geometry as THREE.PlaneGeometry).parameters.width;
   const silkH = (plateLabel.geometry as THREE.PlaneGeometry).parameters.height;
-  plateLabel.position.set(plate.x + 80 + silkW / 2, wy(plate.y + 30 + silkH / 2), faceZ + 0.5);
+  plateLabel.position.set(
+    onRig ? plate.x + 26 + silkW / 2 : plate.x + 80 + silkW / 2,
+    wy(plate.y + (onRig ? 16 : 30) + silkH / 2),
+    faceZ + 0.5
+  );
   group.add(plateLabel);
 
   // Center the population on the board it sits on.
@@ -650,8 +677,36 @@ function buildFlat(scene: Scene, grid: THREE.Texture): BuiltScene {
       nodeGroup.add(notch, body);
     }
 
+    const isBay = node.variant === 'seated' || node.variant === 'socket';
     const label = makeLabel(
-      node.variant === 'seated' || node.variant === 'socket'
+      // A bay on the rig gets three lines at most: the capabilities are the
+      // inspector's job, and every extra line shrinks the text that has to be
+      // read from across the board.
+      isBay && onRig && node.h < 90
+        ? // A DIMM slot is barely taller than the card in it: one line, printed
+          // above the gold fingers, rather than three squeezed across them.
+          [
+            {
+              text: `${node.designator} · ${node.title}`,
+              size: 30,
+              color: node.dim ? COLOR.dim : COLOR.goldText,
+              weight: 600
+            }
+          ]
+        : isBay && onRig
+        ? [
+            { text: node.designator, size: 30, color: COLOR.goldText, weight: 600 },
+            { text: node.title, size: 34, color: node.dim ? COLOR.dim : COLOR.silk, weight: 600 },
+            {
+              text: node.lines[0] ?? node.subtitle,
+              size: 24,
+              // Bold, because a hairline stroke averages away when the board is
+              // framed to fit a narrow panel.
+              color: node.dim ? '#c4dbc9' : '#e2f1e8',
+              weight: 600
+            }
+          ]
+        : isBay
         ? [
             { text: node.designator, size: 15, color: COLOR.goldText, weight: 600 },
             { text: node.title, size: 22, color: node.dim ? COLOR.dim : COLOR.silk, weight: 600 },
@@ -660,6 +715,12 @@ function buildFlat(scene: Scene, grid: THREE.Texture): BuiltScene {
               ? [{ text: node.meta.join(' · '), size: 12, color: COLOR.faint }]
               : []),
             ...(node.lines.length > 0 ? [{ text: node.lines[0], size: 12, color: COLOR.faint }] : [])
+          ]
+        : node.variant === 'component' && onRig
+        ? [
+            { text: node.designator, size: 26, color: COLOR.goldText, weight: 600 },
+            { text: node.title, size: 32, color: COLOR.silk, weight: 600 },
+            { text: node.subtitle, size: 18, color: COLOR.dim }
           ]
         : node.variant === 'component'
         ? [
@@ -684,19 +745,32 @@ function buildFlat(scene: Scene, grid: THREE.Texture): BuiltScene {
               { text: node.subtitle, size: 17, color: COLOR.dim },
               { text: node.meta.join(' · '), size: 14, color: COLOR.faint }
             ],
-      node.variant === 'seated' || node.variant === 'socket'
-        ? node.w < 240
-          ? 0.36
-          : 0.44
-        : node.variant === 'block'
-          ? 0.62
-          : 0.5
+      (isBay || node.variant === 'component') && onRig
+        ? 3
+        : isBay
+          ? node.w < 240
+            ? 0.36
+            : 0.44
+          : node.variant === 'block'
+            ? 0.62
+            : 0.5,
+      (isBay || node.variant === 'component') && onRig
+        ? // Short bays (the DIMM slot is only 62 units tall) borrow the gap above
+          // them rather than shrinking their designator away.
+          { w: node.w * 0.92, h: Math.max(node.h * (node.h < 90 ? 0.7 : 0.86), node.h < 90 ? 0 : 96) }
+        : undefined
     );
-    label.position.set(
-      0,
-      node.variant === 'seated' ? -node.h / 2 + 40 : node.h * 0.05,
-      node.variant === 'seated' ? 16 : isDie ? 16 : 15
-    );
+    if ((isBay || node.variant === 'component') && onRig) {
+      // Sit the label inside its own footprint, centred: the bottom of a seated
+      // card is its gold edge fingers, and text does not belong on them.
+      label.position.set(0, 0, 16);
+    } else {
+      label.position.set(
+        0,
+        node.variant === 'seated' ? -node.h / 2 + 40 : node.h * 0.05,
+        node.variant === 'seated' ? 16 : isDie ? 16 : 15
+      );
+    }
     nodeGroup.add(label);
 
     if (node.severity) {
@@ -733,6 +807,15 @@ function buildFlat(scene: Scene, grid: THREE.Texture): BuiltScene {
   return { group, registry, tracePoints };
 }
 
+/** Only the views that can actually open something advertise a double-click. */
+const HINTS: Record<Scene['kind'], string> = {
+  rig: 'drag to orbit · scroll to zoom · right-drag to pan · click a socket to read its part',
+  rack: 'drag to orbit · scroll to zoom · right-drag to pan · double-click a card to pull it',
+  card: 'drag to orbit · scroll to zoom · right-drag to pan · double-click an IC to open its die',
+  die: 'drag to orbit · scroll to zoom · right-drag to pan · click a block to read its ops',
+  empty: 'drag to orbit · scroll to zoom · right-drag to pan'
+};
+
 export function Scene3D({ scene, selected, onSelect, onOpen }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -750,6 +833,10 @@ export function Scene3D({ scene, selected, onSelect, onOpen }: Props) {
   const callbacksRef = useRef({ onSelect, onOpen });
   callbacksRef.current = { onSelect, onOpen };
 
+  /** Set when the user orbits or zooms, so a resize does not yank the view back. */
+  const userMovedRef = useRef(false);
+  const sceneKindRef = useRef<Scene['kind']>(scene.kind);
+
   const viewAnimRef = useRef<{
     from: THREE.Vector3;
     to: THREE.Vector3;
@@ -763,20 +850,32 @@ export function Scene3D({ scene, selected, onSelect, onOpen }: Props) {
     const camera = cameraRef.current;
     const controls = controlsRef.current;
     const content = contentRef.current;
+    const scene3D = threeSceneRef.current;
     if (!camera || !controls || !content) return;
 
     const box3 = new THREE.Box3().setFromObject(content);
     if (box3.isEmpty()) return;
 
     const center = new THREE.Vector3();
-    const sphere = new THREE.Sphere();
+    const size = new THREE.Vector3();
     box3.getCenter(center);
-    box3.getBoundingSphere(sphere);
+    box3.getSize(size);
 
     const vFov = THREE.MathUtils.degToRad(camera.fov);
     const hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
-    const margin = kind === 'rack' ? 0.92 : kind === 'rig' ? 1.02 : 1.1;
-    const distance = (sphere.radius / Math.sin(Math.min(vFov, hFov) / 2)) * margin;
+    const margin = kind === 'rack' ? 0.92 : kind === 'rig' ? 1.04 : 1.1;
+    // Frame the board's own extents rather than its bounding sphere: a wide,
+    // flat board inside a sphere gets framed by a corner that is never on screen.
+    const distanceV = size.y / 2 / Math.tan(vFov / 2);
+    const distanceH = size.x / 2 / Math.tan(hFov / 2);
+    const distance = Math.max(distanceV, distanceH) * margin + size.z / 2;
+
+    // Fog is a depth cue, not a curtain: keep it well behind the board, or the
+    // whole scene fades into the void at this camera distance.
+    if (scene3D?.fog instanceof THREE.Fog) {
+      scene3D.fog.near = distance * 1.5;
+      scene3D.fog.far = distance * 3.4;
+    }
 
     const direction =
       kind === 'rack'
@@ -828,6 +927,8 @@ export function Scene3D({ scene, selected, onSelect, onOpen }: Props) {
 
     if (floorRef.current) floorRef.current.visible = scene.kind === 'rack';
 
+    sceneKindRef.current = scene.kind;
+    userMovedRef.current = false;
     frameScene(scene.kind);
     applyHighlight(selectedRef.current);
     buildPulses(selectedRef.current);
@@ -910,6 +1011,7 @@ export function Scene3D({ scene, selected, onSelect, onOpen }: Props) {
     controls.target.set(0, 0, 0);
     controls.addEventListener('start', () => {
       viewAnimRef.current = null;
+      userMovedRef.current = true;
     });
     controlsRef.current = controls;
 
@@ -1006,6 +1108,10 @@ export function Scene3D({ scene, selected, onSelect, onOpen }: Props) {
       renderer.setSize(width, height);
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
+      // The fit depends on the aspect ratio: a board framed in a narrow panel
+      // must be re-framed when the panel widens, unless the user has taken
+      // over the camera.
+      if (!userMovedRef.current) frameScene(sceneKindRef.current);
     };
 
     const observer = new ResizeObserver(resize);
@@ -1082,7 +1188,7 @@ export function Scene3D({ scene, selected, onSelect, onOpen }: Props) {
 
   return (
     <div className="stage" ref={hostRef}>
-      <div className="stage-hint">drag to orbit · scroll to zoom · right-drag to pan · double-click to enter</div>
+      <div className="stage-hint">{HINTS[scene.kind]}</div>
       {scene.nodes.length === 0 && <div className="stage-empty">Nothing on this board.</div>}
     </div>
   );

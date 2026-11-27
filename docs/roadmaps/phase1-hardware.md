@@ -93,6 +93,9 @@ The constants are **calibrated to the story's readouts**. Recorded here so nobod
 - [x] Boot screen: `BootScreen` renders `report.lines` in the order the BIOS produced them, on a CRT panel; selecting a socket highlights its lines.
 - [x] Empty sockets and inert parts are visible as empty and inert: `SND1` is a translucent bay labelled `EMPTY`, and the CPU, memory and serial parts print `no driver · inert`.
 - [x] `npm run boot` asserts the projection: 1 motherboard, 7 zones, 7 sockets, 6 seated parts, 1 empty bay, 8 bus traces, no fault LEDs on a clean POST.
+- [x] The board reads at the size it is actually shown. The camera fits the board's extents rather than its bounding sphere (a wide flat board framed by a sphere sat at 50% of the panel), the fog sits behind the board instead of over it, and the fit is recomputed when the stage resizes unless the user has taken the camera.
+- [x] Labels are sized to their socket, not to a fixed unit: a designator, the part model and its driver state fill the bay without crossing into the next one, zone headers sit on one line (a second line was covered by the cards standing in the band), and the DIMM slot — 62 units tall next to a card with gold fingers — prints one line above the fingers.
+- [x] The stage hint matches the view. The machine view says `click a socket to read its part`; only the rack, card and die views advertise a double-click, because those are the only views where one opens something.
 
 ### 1.8 The authoring loop — not started
 
@@ -123,7 +126,7 @@ Then, for 1.7:
 - [x] `npm run build` passes.
 - [x] `npm run boot` asserts the board's structure on every run, not just once.
 - [x] The built app is served by the ASP.NET host and loads the machine view.
-- [ ] A person has read the board and found the NIC without being told. That is the real acceptance test and it needs a human at a screen; it is not claimed here.
+- [ ] A person has read the board and found the NIC without being told. That is the real acceptance test and it needs a human at a screen; it is not claimed here. What has been checked is narrower: the board was read at 1024 px and 1600 px against 2×-scale captures, the zones, sockets, seated parts and the `SND1 EMPTY` bay were legible, and clicking that bay puts `SOCKET · SND1 / empty bay / pcie · 1-wide` in the inspector.
 
 ## Out of scope
 
